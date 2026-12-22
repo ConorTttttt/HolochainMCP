@@ -1,0 +1,111 @@
+# Tools for the fixture hApp. The tests put the running cell's hash in place of DNA_HASH.
+apiVersion: hctk/v1alpha1
+kind: HappTools
+
+app:
+  name: notes
+  role: fixture
+  holochain: "0.7"
+  dna_hashes: [DNA_HASH]
+
+schemas:
+  Note:
+    type: object
+    additionalProperties: false
+    required: [body]
+    properties:
+      body: { type: string, maxLength: 10000 }
+  NoteRecord:
+    type: object
+    required: [hash, created_at, note]
+    properties:
+      hash: { type: hc:action_hash }
+      created_at: { type: hc:timestamp }
+      note: { $ref: Note }
+  Kinds:
+    type: object
+    additionalProperties: false
+    required: [hash, hash_text, count, total, at, bytes, amount]
+    properties:
+      hash: { type: hc:action_hash }
+      hash_text: { type: hc:action_hash_b64 }
+      count: { type: hc:int64 }
+      total: { type: hc:uint64 }
+      at: { type: hc:timestamp }
+      bytes: { type: hc:bytes }
+      amount: { type: hc:decimal }
+
+tools:
+  - name: list_notes
+    description: List this agent's notes, newest first.
+    zome: fixture_coordinator
+    function: list_notes
+    effect: read
+    input:
+      type: object
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    payload: whole
+    output: { type: array, items: { $ref: NoteRecord } }
+
+  - name: has_action
+    description: Say whether this agent's chain holds an action.
+    zome: fixture_coordinator
+    function: has_action
+    effect: read
+    input:
+      type: object
+      required: [hash]
+      properties:
+        hash: { type: hc:action_hash }
+    payload: { field: hash }
+    output: { type: boolean }
+
+  - name: echo
+    description: Return one of each kind of value.
+    zome: fixture_coordinator
+    function: echo_kinds
+    effect: read
+    input: { $ref: Kinds }
+    payload: whole
+    output:
+      type: object
+      additionalProperties: false
+      required: [kinds, seen]
+      properties:
+        kinds: { $ref: Kinds }
+        seen: { type: string }
+
+  - name: nothing
+    description: Take nothing and return nothing.
+    zome: fixture_coordinator
+    function: echo_unit
+    effect: read
+    payload: none
+    output: { type: "null" }
+
+  - name: write_note
+    description: Write a note.
+    zome: fixture_coordinator
+    function: write_note
+    effect: write
+    approval: required
+    input: { $ref: Note }
+    payload: { field: body }
+    output: { type: hc:action_hash }
+
+  - name: write_slowly
+    description: Write a note, and answer after a while.
+    zome: fixture_coordinator
+    function: write_slowly
+    effect: write
+    approval: required
+    input:
+      type: object
+      required: [body, milliseconds]
+      properties:
+        body: { type: string }
+        milliseconds: { type: integer, minimum: 0, maximum: 60000 }
+    payload: whole
+    output: { type: hc:action_hash }
+    timeout_ms: 1500

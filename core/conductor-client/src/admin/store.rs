@@ -1,6 +1,5 @@
 //! Writes the credentials file.
 
-use crate::Credentials;
 use hctk_ops::ToolError;
 use std::fs::DirBuilder;
 use std::io::Write;
@@ -42,8 +41,8 @@ impl Pending {
     }
 
     /// Moves the finished file into place, so that a reader never sees part of one.
-    pub(super) fn save(mut self, credentials: &Credentials, replace: bool) -> std::io::Result<()> {
-        self.file.write_all(credentials.to_json().as_bytes())?;
+    pub(super) fn save(mut self, text: &str, replace: bool) -> std::io::Result<()> {
+        self.file.write_all(text.as_bytes())?;
         self.file.as_file().sync_all()?;
         if replace {
             self.file.persist(&self.path)?;
@@ -58,6 +57,7 @@ impl Pending {
 mod tests {
     use super::*;
     use crate::credentials::tests::{cx, sample};
+    use crate::Credentials;
     use std::os::unix::fs::PermissionsExt;
 
     fn mode(path: &Path) -> u32 {
@@ -69,14 +69,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("sandbox/fixture.json");
         let pending = Pending::open(&path).unwrap();
-        pending.save(&sample(), false).unwrap();
+        pending.save(&sample().to_json(), false).unwrap();
         assert_eq!(mode(&path), 0o600);
         assert_eq!(mode(path.parent().unwrap()), 0o700);
         Credentials::load(&path, &cx()).unwrap();
 
         // A loose file does not pass its mode on.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        Pending::open(&path).unwrap().save(&sample(), true).unwrap();
+        let pending = Pending::open(&path).unwrap();
+        pending.save(&sample().to_json(), true).unwrap();
         assert_eq!(mode(&path), 0o600);
     }
 
@@ -85,10 +86,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("fixture.json");
         std::fs::write(&path, "kept").unwrap();
-        assert!(Pending::open(&path)
-            .unwrap()
-            .save(&sample(), false)
-            .is_err());
+        assert!(Pending::open(&path).unwrap().save("other", false).is_err());
         drop(Pending::open(&path).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);

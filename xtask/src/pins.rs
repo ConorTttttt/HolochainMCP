@@ -7,6 +7,17 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
+/// Features that hold power over a source chain, and the packages that may turn each on.
+/// Every other package is refused, so no library can pass one on to `hctk-mcp`.
+const GUARDED: [(&str, &str, &[&str]); 2] = [
+    (
+        "hctk-conductor-client",
+        "admin",
+        &["hctk", "hctk-test-harness", "hctk-e2e"],
+    ),
+    ("hctk-approval", "execute", &["hctk"]),
+];
+
 /// Two versions of any of these compile, then fail at run time.
 const SINGLE: [&str; 5] = [
     "hdi",
@@ -113,12 +124,14 @@ fn check_folders(metadata: &Value, root: &Path) -> Result<Vec<String>> {
             if !allowed(name, &folder, target, target_folder.as_deref()) {
                 problems.push(format!("{name} ({folder}/) must not depend on {target}"));
             }
-            let features = dependency["features"].as_array().into_iter().flatten();
-            let admin = features.into_iter().any(|feature| feature == "admin");
-            if target == "hctk-conductor-client" && admin && !may_administer(name) {
-                problems.push(format!(
-                    "{name} must not enable the admin feature of {target}"
-                ));
+            for (guarded, feature, _) in GUARDED {
+                let features = dependency["features"].as_array().into_iter().flatten();
+                let on = features.into_iter().any(|found| found == feature);
+                if target == guarded && on && !may_enable(name, guarded) {
+                    problems.push(format!(
+                        "{name} must not enable the {feature} feature of {target}"
+                    ));
+                }
             }
             let dev = dependency["kind"] == "dev";
             if target == "hctk-test-harness" && !dev && folder != "tests" {
@@ -143,25 +156,28 @@ fn check_server(root: &Path) -> Result<Vec<String>> {
 }
 
 fn server_problems(tree: &str) -> Result<Vec<String>> {
-    let clients: Vec<&str> = tree
-        .lines()
-        .filter(|line| line.starts_with("hctk-conductor-client "))
-        .collect();
-    // If the name changes, this must fail and not pass by finding nothing.
-    ensure!(!clients.is_empty(), "hctk-mcp has no hctk-conductor-client");
-    let admin = clients.iter().any(|line| {
-        let features = line.split('|').nth(1).unwrap_or_default();
-        let features = features.trim_end_matches(" (*)");
-        features.split(',').any(|feature| feature == "admin")
-    });
-    let problem = "hctk-mcp gets the admin feature of hctk-conductor-client";
-    Ok(admin.then(|| problem.to_owned()).into_iter().collect())
+    let mut problems = Vec::new();
+    for (package, feature, _) in GUARDED {
+        let name = format!("{package} ");
+        let lines: Vec<&str> = tree.lines().filter(|l| l.starts_with(&name)).collect();
+        // If the name changes, this must fail and not pass by finding nothing.
+        ensure!(!lines.is_empty(), "hctk-mcp has no {package}");
+        let on = lines.iter().any(|line| {
+            let features = line.split('|').nth(1).unwrap_or_default();
+            let features = features.trim_end_matches(" (*)");
+            features.split(',').any(|found| found == feature)
+        });
+        if on {
+            problems.push(format!("hctk-mcp gets the {feature} feature of {package}"));
+        }
+    }
+    Ok(problems)
 }
 
-/// The packages that may link code which uses an admin port. Every other one is
-/// refused, so no library can pass the feature on to `hctk-mcp`.
-fn may_administer(name: &str) -> bool {
-    matches!(name, "hctk" | "hctk-test-harness" | "hctk-e2e")
+fn may_enable(name: &str, target: &str) -> bool {
+    GUARDED
+        .iter()
+        .any(|(guarded, _, allowed)| *guarded == target && allowed.contains(&name))
 }
 
 /// The top-level folder of a workspace manifest.
@@ -193,33 +209,48 @@ fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) 
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed, check_folders, may_administer, server_problems};
+    use super::{allowed, check_folders, may_enable, server_problems};
     use serde_json::{json, Value};
     use std::path::Path;
 
     #[test]
-    fn only_the_command_line_and_tests_may_administer() {
-        for (name, expected) in [
-            ("hctk", true),
-            ("hctk-test-harness", true),
-            ("hctk-e2e", true),
-            ("hctk-mcp", false),
-            ("hctk-mcp-host", false),
-            ("hctk-runtime", false),
+    fn only_the_command_line_and_tests_may_enable_guarded_features() {
+        for (name, admin, execute) in [
+            ("hctk", true, true),
+            ("hctk-test-harness", true, false),
+            ("hctk-e2e", true, false),
+            ("hctk-mcp", false, false),
+            ("hctk-mcp-host", false, false),
+            ("hctk-runtime", false, false),
+            ("hctk-happ-manifest", false, false),
         ] {
-            assert_eq!(may_administer(name), expected, "{name}");
+            assert_eq!(may_enable(name, "hctk-conductor-client"), admin, "{name}");
+            assert_eq!(may_enable(name, "hctk-approval"), execute, "{name}");
         }
     }
 
     #[test]
-    fn an_admin_feature_from_anywhere_is_reported() {
+    fn a_guarded_feature_from_anywhere_is_reported() {
         let problems = |tree: &str| server_problems(tree).unwrap().len();
-        let line = "hctk-conductor-client v0.1.0 (/w/core/conductor-client)";
-        assert_eq!(problems(&format!("hctk-mcp v0.1.0|\n{line}|")), 0);
-        assert_eq!(problems(&format!("{line}|\n{line}| (*)")), 0);
-        assert_eq!(problems(&format!("{line}|admin")), 1);
-        assert_eq!(problems(&format!("{line}|admin,default (*)")), 1);
+        let client = "hctk-conductor-client v0.1.0 (/w/core/conductor-client)";
+        let approval = "hctk-approval v0.1.0 (/w/core/approval)";
+        assert_eq!(
+            problems(&format!("hctk-mcp v0.1.0|\n{client}|\n{approval}|")),
+            0
+        );
+        assert_eq!(
+            problems(&format!("{client}|\n{client}| (*)\n{approval}|")),
+            0
+        );
+        assert_eq!(problems(&format!("{client}|admin\n{approval}|")), 1);
+        assert_eq!(
+            problems(&format!("{client}|admin,default (*)\n{approval}|")),
+            1
+        );
+        assert_eq!(problems(&format!("{client}|\n{approval}|execute (*)")), 1);
+        assert_eq!(problems(&format!("{client}|admin\n{approval}|execute")), 2);
         assert!(server_problems("hctk-mcp v0.1.0|").is_err());
+        assert!(server_problems(&format!("{client}|")).is_err());
     }
 
     #[test]
@@ -238,6 +269,8 @@ mod tests {
         assert_eq!(problems("hctk-conductor-client", json!(null), json!([])), 0);
         let admin = json!(["admin"]);
         assert_eq!(problems("hctk-conductor-client", json!(null), admin), 1);
+        let execute = json!(["execute"]);
+        assert_eq!(problems("hctk-approval", json!(null), execute), 1);
         assert_eq!(problems("hctk-test-harness", json!("dev"), json!([])), 0);
         assert_eq!(problems("hctk-test-harness", json!(null), json!([])), 1);
     }

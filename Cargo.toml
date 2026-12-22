@@ -1,12 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
+  "core/approval",
   "core/conductor-client",
   "core/ops",
   "core/profile",
   "core/test-harness",
   "holochain/compat",
   "holochain/docs-index",
+  "holochain/happ-manifest",
   "holochain/runtime",
   "interfaces/bin/hctk",
   "interfaces/bin/hctk-mcp",
@@ -19,12 +21,14 @@ members = [
   "xtask",
 ]
 default-members = [
+  "core/approval",
   "core/conductor-client",
   "core/ops",
   "core/profile",
   "core/test-harness",
   "holochain/compat",
   "holochain/docs-index",
+  "holochain/happ-manifest",
   "holochain/runtime",
   "interfaces/bin/hctk",
   "interfaces/bin/hctk-mcp",
@@ -48,6 +52,11 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = "warn"
+
+# Turning a passphrase into a key is slow on purpose, and about ten times slower still
+# without optimisation.
+[profile.dev.package.libsodium-sys-stable]
+opt-level = 3
 
 [workspace.dependencies]
 # Library line: follows Unyt. Never move these without re-seeding Cargo.lock.
@@ -73,12 +82,16 @@ clap = { version = "4.6", features = ["env", "string"] }
 anyhow = "1"
 async-trait = "0.1"
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.3"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 schemars = "1"
+rpassword = "7"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+sodoken = "=0.1.0"
 syn = { version = "2", features = ["full", "extra-traits"] }
 tempfile = "3"
 thiserror = "2"
@@ -86,13 +99,17 @@ tokio = { version = "1", default-features = false, features = ["time"] }
 toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = "0.3"
+yaml_serde = "0.10"
+zeroize = "1"
 
 # This workspace
+hctk-approval = { path = "core/approval" }
 hctk-auditor = { path = "unyt/auditor" }
 hctk-cli-host = { path = "interfaces/cli-host" }
 hctk-compat = { path = "holochain/compat" }
 hctk-conductor-client = { path = "core/conductor-client" }
 hctk-docs-index = { path = "holochain/docs-index" }
+hctk-happ-manifest = { path = "holochain/happ-manifest" }
 hctk-ledger = { path = "unyt/ledger" }
 hctk-mcp-host = { path = "interfaces/mcp-host" }
 hctk-ops = { path = "core/ops" }

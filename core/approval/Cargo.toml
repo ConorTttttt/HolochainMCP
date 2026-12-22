@@ -1,0 +1,29 @@
+[package]
+name = "hctk-approval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Approval records for writes"
+
+[lints]
+workspace = true
+
+[features]
+# Everything that uses an approval up. `cargo xtask check-pins` allows it for the
+# `hctk` command line only, never for the MCP server.
+execute = []
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+hctk-ops.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+hctk-profile.workspace = true

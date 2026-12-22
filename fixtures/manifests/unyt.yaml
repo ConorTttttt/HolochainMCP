@@ -1,0 +1,33 @@
+# Tools for a hApp that has nothing to do with the fixture: Unyt's, as released. The tests
+# put the running cell's hash in place of DNA_HASH.
+apiVersion: hctk/v1alpha1
+kind: HappTools
+
+app:
+  name: alliance
+  role: alliance
+  holochain: "0.7"
+  dna_hashes: [DNA_HASH]
+
+tools:
+  - name: whoami
+    description: Show which agent this is.
+    zome: transactor
+    function: whoami
+    effect: read
+    payload: none
+    output: { type: hc:agent_key }
+
+  - name: list_lanes
+    description: List the network's lanes.
+    zome: transactor
+    function: get_all_lane
+    effect: read
+    payload: none
+    output:
+      type: array
+      items:
+        type: object
+        required: [basic_properties]
+        properties:
+          basic_properties: { type: object }

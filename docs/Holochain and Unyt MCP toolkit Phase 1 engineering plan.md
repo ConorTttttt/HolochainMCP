@@ -123,7 +123,7 @@ hctk/
 2. `holochain/` depends on `core/`. `unyt/` depends on `core/` only, never on `holochain/`.
 3. Library crates never depend on `interfaces/`, `rmcp` or `clap`.
 4. Only `unyt/types` names `rave_engine`, so a Unyt release changes one crate.
-5. `hctk-mcp` must not link `approval`’s execution feature. A CI check on `cargo tree` fails the build if it does.
+5. `hctk-mcp` must not link `approval`’s `execute` feature, or `conductor-client`’s `admin` feature. A CI check on `cargo tree` fails the build if it does.
 
 ### The shared contract
 
@@ -216,6 +216,8 @@ The fixtures are recorded accounts. Both programs read one with `--recording <PA
 - Editing the payload after approval, reusing an approval and using an expired one all fail.
 - A manifest whose DNA hash differs from the running cell refuses to start.
 
+The unrelated hApp is Unyt’s own release, read through `whoami` and `get_all_lane`. A server whose conductor is down does start, because each call checks the cell again when it connects. The two JSON outputs of a write tool are compared without the approval’s id and expiry time, which differ by design.
+
 **Tool 5: payment drafts and agreement kit**
 
 - Generated links parse under every example published in Unyt’s link documentation, and round-trip through the project’s own parser.
@@ -259,6 +261,7 @@ The generator validates a manifest, resolves it into a locked bundle, and serves
 hctk happ check  hctk.yaml                      # schema and policy validation
 hctk happ build  hctk.yaml --out dist/notes     # locked bundle + MCP client config
 hctk happ call   dist/notes list_notes --limit 20
+hctk happ verify dist/notes <ADMIN_PORT> --inputs '{"get_note": {"hash": "uhCkk..."}}'
 hctk-mcp serve happ --bundle dist/notes --profile notes-sandbox
 ```
 
@@ -332,8 +335,13 @@ tools:
 
 - `effect` has no default. A write without `approval: required` is an error, and so is `approval` on a read.
 - `payload` is `whole`, `{ field: <name> }` or `none`. Zome functions take exactly one argument, so this mapping must be explicit.
-- Unknown keys, duplicate tool names and unresolved `$ref` values are errors.
-- Listing a function as `read` is the developer’s claim. Holochain does not mark functions as read-only, so `hctk happ verify` calls each read on a sandbox and checks that the chain does not grow.
+- With `payload: { field: <name> }`, that field must be the only input and always have a value, so that no input is dropped in silence.
+- Unknown keys, duplicate keys and tool names, unresolved or circular `$ref` values, and limits that do not apply to their type are errors. All of a manifest’s problems are reported at once.
+- `app.name` cannot be one of the toolkit’s own prefixes, such as `runtime` or `approval`.
+- No tool may write to Unyt’s `transactor` zome, or name a function there that spends or signs. Profiles have the same rule for both grants.
+- Listing a function as `read` is the developer’s claim. Holochain does not mark functions as read-only, so `hctk happ verify` calls each read on a sandbox and checks that the chain does not grow. A read that needs an input is called only if `--inputs` gives one, and is otherwise listed under `unverified`.
+
+An input never takes an unknown field, whatever `additionalProperties` says. Output is checked against its declared type: a field that the manifest does not name is left out, or is an error under `additionalProperties: false`. A plain `integer` must fit in 53 bits, because some JSON readers round anything larger; use `hc:int64` beyond that.
 
 ### Wire types
 
@@ -402,10 +410,18 @@ MCP annotations such as `readOnlyHint` are set for the client’s benefit. The s
 }
 ```
 
+The stored record also has the zome and function, the bundle and its digest, the time it was made, and `record_sha256`, which covers every field except the payload. Records and `audit.jsonl` are under `$XDG_STATE_HOME/hctk/<environment>/`. A record lasts one hour, or `approval_seconds` in the profile’s `[limits]`.
+
+The write key comes from `hctk grant create_write`, which grants only the profile’s `[grant.write_functions]` and seals the key with a passphrase. It has its own file, without an app token, and is refused on a live profile.
+
 1. The MCP tool writes the record and returns its `id`. It holds no write credential.
 2. A person runs `hctk approve apr_01JFQ7`, reads the full payload rendered by the CLI, and enters the passphrase for the write key.
 3. The CLI recomputes the digest over the canonical MessagePack bytes, checks the expiry, DNA hash and agent, then marks the record `executing` before it calls the zome.
-4. The record ends as `executed`, `rejected`, `expired`, `failed` or `outcome_unknown`. Each record can be used once.
+4. The record ends as `executed`, `rejected`, `expired`, `failed` or `outcome_unknown`. Each record can be used once. A marker file beside it keeps that true if an old copy of the record is put back.
+
+`hctk approval reject` ends a record without sending it. Over MCP, `approval_list` and `approval_show` let the assistant see what became of a request.
+
+**Limit of these checks:** the digests have no key, so they catch mistakes, stale screens and casual edits. Someone who can write to the state directory could forge a whole record. That still sends nothing without the passphrase, and the person who types it is shown what the record holds.
 
 ### Unyt payments use a different gate
 

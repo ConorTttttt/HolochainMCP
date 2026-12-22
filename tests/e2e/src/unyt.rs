@@ -100,6 +100,30 @@ pub struct UnytNetwork {
     _local: LocalNetwork,
 }
 
+/// One agent on a network of its own, with nothing defined. Enough to call the zomes.
+pub struct LoneAgent {
+    pub agent: UnytAgent,
+    pub sandbox: Sandbox,
+    // Last, so that the conductor stops first.
+    _local: LocalNetwork,
+}
+
+impl LoneAgent {
+    pub async fn start() -> Result<Self> {
+        let local = LocalNetwork::start().await?;
+        let sandbox = Sandbox::start_empty(&local).await?;
+        let admin = open(&sandbox).await?;
+        let key = admin.generate_agent_pub_key().await?;
+        let name = key.to_string();
+        let agent = install(&sandbox, &admin, "lone", Some(key), &name).await?;
+        Ok(Self {
+            agent,
+            sandbox,
+            _local: local,
+        })
+    }
+}
+
 /// The three transactions of one completed exchange.
 #[derive(Debug)]
 pub struct Exchange {

@@ -48,7 +48,26 @@ fn input(args: &[&str]) -> Result<Value, clap::Error> {
     let registry = registry();
     let command = add_commands(Command::new("t"), &registry);
     let matches = command.try_get_matches_from([&["t"], args].concat())?;
-    Ok(selected(&registry, &matches).unwrap().1)
+    Ok(selected(&registry, None, &matches).unwrap().1)
+}
+
+#[test]
+fn one_group_has_short_names_and_room_for_more_flags() {
+    let registry = registry();
+    let command = add_group(Command::new("t"), &registry, "pay", &["dry-run"]);
+    let args = ["t", "draft", "bob", "5", "--input-dry-run"];
+    let matches = command.try_get_matches_from(args).unwrap();
+    let (op, input) = selected(&registry, Some("pay"), &matches).unwrap();
+    assert_eq!(op.meta().name, "pay.draft");
+    assert_eq!(input, json!({ "to": "bob", "amount": 5, "dry_run": true }));
+}
+
+#[test]
+fn text_from_others_cannot_control_the_terminal() {
+    let envelope = json!({ "result": { "note": "a\u{1b}[31mb\u{202e}", "two": "c\r\nd\u{9b}" } });
+    let text = render::human(&envelope);
+    assert!(text.contains("a\\u{1b}[31mb\\u{202e}"), "{text}");
+    assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text}");
 }
 
 #[test]

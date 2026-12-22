@@ -5,7 +5,8 @@ mod unyt;
 
 pub use setup::{assert_hides_secrets, Setup, TIMEOUT, ZOME};
 pub use unyt::{
-    until, unyt_file, Exchange, UnytAgent, UnytNetwork, LANE, SERVICE_UNIT, UNYT_ROLE, UNYT_ZOME,
+    until, unyt_file, Exchange, LoneAgent, UnytAgent, UnytNetwork, LANE, SERVICE_UNIT, UNYT_ROLE,
+    UNYT_ZOME,
 };
 
 use serde_json::{json, Value};
@@ -112,6 +113,28 @@ pub fn hctk(args: &[&str], env: &[(&str, &str)]) -> CliOutput {
         .envs(env.iter().copied())
         .output()
         .expect("hctk runs");
+    CliOutput {
+        exit_code: output.status.code().expect("an exit code"),
+        stdout: String::from_utf8(output.stdout).expect("UTF-8"),
+        stderr: String::from_utf8(output.stderr).expect("UTF-8"),
+    }
+}
+
+/// Runs `hctk` with text on standard input, as a person would type a passphrase.
+pub fn hctk_typing(args: &[&str], env: &[(&str, &str)], typed: &str) -> CliOutput {
+    let mut child = command("hctk")
+        .args(args)
+        .envs(env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("hctk runs");
+    let mut stdin = child.stdin.take().expect("piped");
+    // It may end without reading, which is not this function's business.
+    let _ = stdin.write_all(typed.as_bytes());
+    drop(stdin);
+    let output = child.wait_with_output().expect("hctk ends");
     CliOutput {
         exit_code: output.status.code().expect("an exit code"),
         stdout: String::from_utf8(output.stdout).expect("UTF-8"),

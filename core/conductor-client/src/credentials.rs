@@ -72,18 +72,38 @@ struct Stored {
 /// Where a profile's credentials are kept if no path is given:
 /// `$XDG_STATE_HOME/hctk/<environment>/<profile>.json`.
 pub fn default_path(cx: &Ctx) -> Result<PathBuf, ToolError> {
-    let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
-    let state = set("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(set("HOME")?).join(".local/state")))
-        .ok_or_else(|| {
-            ToolError::invalid_input("neither XDG_STATE_HOME nor HOME is set")
-                .with_hint("Pass --credentials.")
-        })?;
-    Ok(state
-        .join("hctk")
-        .join(cx.profile.environment().as_str())
-        .join(format!("{}.json", cx.profile.name())))
+    let root = cx.profile.state_dir().ok_or_else(|| {
+        ToolError::invalid_input("neither XDG_STATE_HOME nor HOME is set")
+            .with_hint("Pass --credentials.")
+    })?;
+    Ok(root.join(format!("{}.json", cx.profile.name())))
+}
+
+/// Opens a file that holds a key, and refuses one that others can read.
+pub(crate) fn open_private(path: &Path) -> Result<File, ToolError> {
+    let shown = path.display();
+    let cannot = |e: std::io::Error| {
+        let error = ToolError::invalid_input(format!("cannot read credentials {shown}: {e}"));
+        match e.kind() {
+            std::io::ErrorKind::NotFound => error.with_hint(
+                "A person must run `hctk grant create` once, with the conductor's admin port.",
+            ),
+            _ => error,
+        }
+    };
+    let file = File::open(path).map_err(cannot)?;
+    // Checked on the open file, so that it cannot be swapped in between.
+    let mode = file.metadata().map_err(cannot)?.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(ToolError::new(
+            ErrorCode::PolicyDenied,
+            format!("credentials {shown} have mode {mode:04o}, so other users can use them"),
+        )
+        .with_hint(format!(
+            "Run `chmod 600 {shown}`. If anyone may have read it, create a new grant."
+        )));
+    }
+    Ok(file)
 }
 
 impl Credentials {
@@ -91,29 +111,10 @@ impl Credentials {
     /// profile, environment or DNA.
     pub fn load(path: &Path, cx: &Ctx) -> Result<Self, ToolError> {
         let shown = path.display();
-        let cannot = |e: std::io::Error| {
-            let error = ToolError::invalid_input(format!("cannot read credentials {shown}: {e}"));
-            match e.kind() {
-                std::io::ErrorKind::NotFound => error.with_hint(
-                    "A person must run `hctk grant create` once, with the conductor's admin port.",
-                ),
-                _ => error,
-            }
-        };
-        let mut file = File::open(path).map_err(cannot)?;
-        // Checked on the open file, so that it cannot be swapped in between.
-        let mode = file.metadata().map_err(cannot)?.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
-            return Err(ToolError::new(
-                ErrorCode::PolicyDenied,
-                format!("credentials {shown} have mode {mode:04o}, so other users can use them"),
-            )
-            .with_hint(format!(
-                "Run `chmod 600 {shown}`. If anyone may have read it, create a new grant."
-            )));
-        }
         let mut text = String::new();
-        file.read_to_string(&mut text).map_err(cannot)?;
+        open_private(path)?.read_to_string(&mut text).map_err(|e| {
+            ToolError::invalid_input(format!("cannot read credentials {shown}: {e}"))
+        })?;
         let credentials = Self::from_json(&text).map_err(|reason| {
             ToolError::invalid_input(format!("credentials {shown} are damaged: {reason}"))
         })?;
@@ -231,7 +232,7 @@ pub(crate) fn check_dna(cx: &Ctx, cell_id: &CellId) -> Result<(), ToolError> {
     }
 }
 
-fn bytes<const N: usize>(field: &str, text: &str) -> Result<[u8; N], String> {
+pub(crate) fn bytes<const N: usize>(field: &str, text: &str) -> Result<[u8; N], String> {
     BASE64_STANDARD
         .decode(text)
         .ok()

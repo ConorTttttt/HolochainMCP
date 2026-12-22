@@ -1,5 +1,10 @@
 //! The `hctk` command line.
 
+mod approve;
+mod happ_call;
+mod terminal;
+mod verify;
+
 use clap::{value_parser, Arg, ArgMatches, Command};
 use hctk_cli_host::{add_commands, failure, run, Outcome};
 use hctk_conductor_client::Session;
@@ -13,14 +18,20 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 fn command() -> Command {
-    Command::new("hctk")
+    let command = Command::new("hctk")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Holochain and Unyt toolkit")
         .after_help(
             "Exit codes: 0 success, 1 internal failure, 2 invalid input or unknown symbol, \
              3 version mismatch, 4 conductor unavailable, 5 timeout, 6 refused, 7 approval \
              needed, 8 outcome unknown, 9 zome or decoding error.",
-        )
+        );
+    global_arguments(command)
+}
+
+/// The flags that every command takes.
+fn global_arguments(command: Command) -> Command {
+    command
         .arg(
             Arg::new("profile")
                 .long("profile")
@@ -63,21 +74,13 @@ async fn execute() -> Outcome {
     };
     let matches = match commands(&registry).try_get_matches() {
         Ok(matches) => matches,
-        Err(error) if json && error.use_stderr() => {
-            let text = error.render().to_string();
-            let message = text.lines().next().unwrap_or_default();
-            let message = message.trim_start_matches("error: ");
-            return failure(&ToolError::invalid_input(message), true);
-        }
-        Err(error) => {
-            let _ = error.print();
-            return Outcome {
-                stdout: String::new(),
-                stderr: String::new(),
-                exit_code: error.exit_code() as u8,
-            };
-        }
+        Err(error) => return usage(&error, json),
     };
+    if let Some(("happ", happ)) = matches.subcommand() {
+        if let Some(("call", call)) = happ.subcommand() {
+            return happ_call::run(&matches, call, json).await;
+        }
+    }
     let index = matches.get_one::<PathBuf>("index");
     let access = Access::given(&matches);
     if index.is_some() || access != Access::default() {
@@ -95,48 +98,85 @@ async fn execute() -> Outcome {
     }
 }
 
+/// Reports arguments that do not parse, or prints the help that they ask for.
+fn usage(error: &clap::Error, json: bool) -> Outcome {
+    if json && error.use_stderr() {
+        let text = error.render().to_string();
+        let message = text.lines().next().unwrap_or_default();
+        let message = message.trim_start_matches("error: ");
+        return failure(&ToolError::invalid_input(message), true);
+    }
+    let _ = error.print();
+    Outcome {
+        stdout: String::new(),
+        stderr: String::new(),
+        exit_code: error.exit_code() as u8,
+    }
+}
+
+/// A flag that names a file.
+struct FileFlag {
+    name: &'static str,
+    help: &'static str,
+}
+
+const CREDENTIALS: FileFlag = FileFlag {
+    name: "credentials",
+    help: "The credentials file, if not in the default place",
+};
+const RECORDING: FileFlag = FileFlag {
+    name: "recording",
+    help: "Read a recorded account and not a conductor. Sandbox profiles only",
+};
+
+impl FileFlag {
+    fn arg(&self) -> Arg {
+        Arg::new(self.name)
+            .long(self.name)
+            .global(true)
+            .value_name("PATH")
+            .value_parser(value_parser!(PathBuf))
+            .help(self.help)
+    }
+}
+
 /// The files that `runtime` and `unyt` read. Whoever starts the program chooses them,
 /// and never a caller, so they are flags here and not an operation's input.
 #[derive(Default, PartialEq, Eq)]
 struct Access {
     credentials: Option<PathBuf>,
     recording: Option<PathBuf>,
+    /// As it was given, for the client configuration that `happ build` writes.
+    profile: String,
 }
 
 impl Access {
     fn given(matches: &ArgMatches) -> Self {
+        let profile = matches.get_one::<String>("profile").cloned();
+        let profile = profile.unwrap_or_default();
         let Some((group @ ("runtime" | "unyt"), matches)) = matches.subcommand() else {
-            return Self::default();
+            return Self {
+                profile,
+                ..Self::default()
+            };
         };
         let recording = || matches.get_one::<PathBuf>("recording").cloned();
         Self {
             credentials: matches.get_one::<PathBuf>("credentials").cloned(),
             recording: (group == "unyt").then(recording).flatten(),
+            profile,
         }
     }
 }
 
 fn commands(registry: &Registry) -> Command {
-    let file = |name: &'static str, help: &'static str| {
-        Arg::new(name)
-            .long(name)
-            .global(true)
-            .value_name("PATH")
-            .value_parser(value_parser!(PathBuf))
-            .help(help)
-    };
-    let credentials = file(
-        "credentials",
-        "The credentials file, if not in the default place",
-    );
-    let recording = file(
-        "recording",
-        "Read a recorded account and not a conductor. Sandbox profiles only",
-    )
-    .conflicts_with("credentials");
+    let recording = RECORDING.arg().conflicts_with(CREDENTIALS.name);
     add_commands(command(), registry)
-        .mut_subcommand("runtime", |runtime| runtime.arg(credentials.clone()))
-        .mut_subcommand("unyt", |unyt| unyt.arg(credentials).arg(recording))
+        .mut_subcommand("runtime", |runtime| runtime.arg(CREDENTIALS.arg()))
+        .mut_subcommand("unyt", |unyt| unyt.arg(CREDENTIALS.arg()).arg(recording))
+        .mut_subcommand("happ", |happ| {
+            happ.subcommand(happ_call::command().arg(CREDENTIALS.arg().global(false)))
+        })
 }
 
 fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolError> {
@@ -151,6 +191,12 @@ fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolEr
     hctk_runtime::register(&mut registry, session)?;
     hctk_ledger::register(&mut registry, source.clone())?;
     hctk_auditor::register(&mut registry, source)?;
-    hctk_conductor_client::admin::register(&mut registry)?;
+    let terminal = Arc::new(terminal::Terminal);
+    hctk_conductor_client::admin::register(&mut registry, terminal.clone())?;
+    hctk_happ_manifest::register_files(&mut registry, access.profile)?;
+    registry.register(verify::Verify)?;
+    hctk_approval::register(&mut registry)?;
+    hctk_approval::register_reject(&mut registry)?;
+    registry.register(approve::Approve(terminal))?;
     Ok(registry)
 }

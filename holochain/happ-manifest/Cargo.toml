@@ -1,0 +1,31 @@
+[package]
+name = "hctk-happ-manifest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Typed tools for any hApp, from a YAML manifest"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+# Never with the execute feature: `hctk-mcp` links this crate.
+hctk-approval.workspace = true
+# Never with the admin feature, for the same reason.
+hctk-conductor-client.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+holo_hash.workspace = true
+holochain_client.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+yaml_serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

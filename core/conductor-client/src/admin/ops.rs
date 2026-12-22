@@ -1,30 +1,35 @@
-//! `grant create`, `grant test` and `token refresh`.
+//! `grant create`, `grant create_write`, `grant test` and `token refresh`.
 //!
-//! All three have [`Effect::Write`], so `Registry::for_mcp` refuses a registry that
+//! All of them have [`Effect::Write`], so `Registry::for_mcp` refuses a registry that
 //! holds any of them.
 
-use super::{store::Pending, AdminClient};
+use super::write_key::{check_passphrase, seal};
+use super::{default_write_path, store::Pending, AdminClient, AskPassphrase};
 use crate::credentials::check_dna;
 use crate::{default_path, AppClient, Credentials};
 use async_trait::async_trait;
 use hctk_ops::{Ctx, Effect, ErrorCode, OpMeta, Operation, Registry, ToolError};
 use hctk_profile::{Environment, Grant};
-use holochain_client::ExternIO;
+use holochain_client::{CellId, ExternIO};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// For one request. Committing a grant can run the hApp's `init` first.
 const REQUEST: Duration = Duration::from_secs(60);
 /// For a whole operation, which makes several requests.
 const OPERATION: Duration = Duration::from_secs(120);
+/// For one that also waits for a person to type.
+const ATTENDED: Duration = Duration::from_secs(15 * 60);
 
 /// Adds the operations that a person runs. For the `hctk` command line only.
-pub fn register(registry: &mut Registry) -> Result<(), ToolError> {
+pub fn register(registry: &mut Registry, ask: Arc<dyn AskPassphrase>) -> Result<(), ToolError> {
     registry.register(GrantCreate)?;
+    registry.register(GrantCreateWrite(ask))?;
     registry.register(GrantTest)?;
     registry.register(TokenRefresh)
 }
@@ -159,17 +164,7 @@ impl Operation for GrantCreate {
 
     async fn run(&self, cx: &Ctx, input: GrantCreateIn) -> Result<Summary, ToolError> {
         let profile = &cx.profile;
-        let grant = profile.grant.as_ref().ok_or_else(|| {
-            ToolError::invalid_input(format!("profile `{}` has no [grant]", profile.name()))
-                .with_hint("List the read functions under [grant.functions].")
-        })?;
-        let app_id = input
-            .app_id
-            .or_else(|| grant.app_id.clone())
-            .ok_or_else(|| {
-                ToolError::invalid_input("the profile does not name an app")
-                    .with_hint("Pass --app-id.")
-            })?;
+        let (grant, app_id) = requested(cx, input.app_id)?;
         confirm(cx, grant, input.confirm.as_deref())?;
         let path = path(cx, input.credentials)?;
         if path.exists() && !input.replace {
@@ -184,16 +179,7 @@ impl Operation for GrantCreate {
         }
 
         // Everything that can fail comes before the grant, which cannot be undone.
-        let admin = AdminClient::connect(input.admin_port, REQUEST).await?;
-        let cell_id = admin.cell(&app_id, &grant.role).await?;
-        check_dna(cx, &cell_id)?;
-        if admin.chain(&cell_id).await?.closed {
-            return Err(ToolError::new(
-                ErrorCode::PolicyDenied,
-                format!("the source chain of `{app_id}` is closed, so nothing can be granted"),
-            )
-            .with_hint("Peers warrant an agent that writes to a closed chain."));
-        }
+        let (admin, cell_id) = open_cell(cx, input.admin_port, &app_id, &grant.role).await?;
         let ports = admin.app_ports(&app_id).await?;
         let app_port = choose_port(&ports, input.app_port, None, &app_id)?;
         let pending = Pending::open(&path)?;
@@ -211,14 +197,161 @@ impl Operation for GrantCreate {
             cap_secret: signing.cap_secret,
             app_token,
         };
-        pending.save(&credentials, input.replace).map_err(|e| {
-            ToolError::invalid_input(format!(
-                "the grant was committed, but {} could not be saved: {e}",
+        pending
+            .save(&credentials.to_json(), input.replace)
+            .map_err(|e| key_lost(&path, &e))?;
+        Ok(Summary::new(&path, &credentials))
+    }
+}
+
+/// The profile's grant, and the app that it is for.
+fn requested(cx: &Ctx, app_id: Option<String>) -> Result<(&Grant, String), ToolError> {
+    let profile = &cx.profile;
+    let grant = profile.grant.as_ref().ok_or_else(|| {
+        ToolError::invalid_input(format!("profile `{}` has no [grant]", profile.name()))
+            .with_hint("List the read functions under [grant.functions].")
+    })?;
+    let app_id = app_id.or_else(|| grant.app_id.clone()).ok_or_else(|| {
+        ToolError::invalid_input("the profile does not name an app").with_hint("Pass --app-id.")
+    })?;
+    Ok((grant, app_id))
+}
+
+/// Finds the cell, and checks that a grant may be written to its chain.
+async fn open_cell(
+    cx: &Ctx,
+    admin_port: u16,
+    app_id: &str,
+    role: &str,
+) -> Result<(AdminClient, CellId), ToolError> {
+    let admin = AdminClient::connect(admin_port, REQUEST).await?;
+    let cell_id = admin.cell(app_id, role).await?;
+    check_dna(cx, &cell_id)?;
+    if admin.chain(&cell_id).await?.closed {
+        return Err(ToolError::new(
+            ErrorCode::PolicyDenied,
+            format!("the source chain of `{app_id}` is closed, so nothing can be granted"),
+        )
+        .with_hint("Peers warrant an agent that writes to a closed chain."));
+    }
+    Ok((admin, cell_id))
+}
+
+fn key_lost(path: &std::path::Path, error: &std::io::Error) -> ToolError {
+    ToolError::invalid_input(format!(
+        "the grant was committed, but {} could not be saved: {error}",
+        path.display()
+    ))
+    .with_hint("Its key is lost, so nobody can use that grant. Create another.")
+}
+
+struct GrantCreateWrite(Arc<dyn AskPassphrase>);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct GrantCreateWriteIn {
+    /// The conductor's admin port. Used once and not stored
+    admin_port: u16,
+    /// Installed app ID, if the profile does not name one
+    app_id: Option<String>,
+    /// Where to keep the sealed key, if not in the default place
+    write_key: Option<String>,
+    /// Commit another grant and overwrite the existing key
+    #[serde(default)]
+    replace: bool,
+}
+
+/// No secret, and no way to use the key without its passphrase.
+#[derive(Serialize, JsonSchema)]
+struct WriteSummary {
+    /// The file that `hctk approve` opens with the passphrase.
+    write_key: String,
+    app_id: String,
+    dna_hash: String,
+    agent: String,
+    /// Public half of the write key.
+    signing_key: String,
+    /// Every function that the key can call, by zome.
+    functions: BTreeMap<String, Vec<String>>,
+}
+
+#[async_trait]
+impl Operation for GrantCreateWrite {
+    type In = GrantCreateWriteIn;
+    type Out = WriteSummary;
+
+    fn meta(&self) -> &OpMeta {
+        const META: &OpMeta = &OpMeta::new(
+            "grant.create_write",
+            "Create a second key, sealed with a passphrase, that can call only the profile's \
+             write functions. `hctk approve` uses it. Writes one grant to the agent's source \
+             chain. Refused on a live profile.",
+            Effect::Write,
+            ATTENDED,
+        );
+        META
+    }
+
+    async fn run(&self, cx: &Ctx, input: GrantCreateWriteIn) -> Result<WriteSummary, ToolError> {
+        let profile = &cx.profile;
+        if profile.environment() == Environment::Live {
+            return Err(ToolError::new(
+                ErrorCode::PolicyDenied,
+                format!(
+                    "`{}` is live, and hctk holds no key that writes there",
+                    profile.name()
+                ),
+            ));
+        }
+        let (grant, app_id) = requested(cx, input.app_id)?;
+        if grant.write_functions.is_empty() {
+            return Err(ToolError::invalid_input(format!(
+                "profile `{}` has no write functions",
+                profile.name()
+            ))
+            .with_hint("List them under [grant.write_functions]."));
+        }
+        let path = match input.write_key {
+            Some(path) => path.into(),
+            None => default_write_path(cx)?,
+        };
+        if path.exists() && !input.replace {
+            return Err(ToolError::invalid_input(format!(
+                "a write key already exists at {}",
                 path.display()
             ))
-            .with_hint("Its key is lost, so nobody can use that grant. Create another.")
-        })?;
-        Ok(Summary::new(&path, &credentials))
+            .with_hint(
+                "It outlasts a conductor restart. To commit another grant, pass --replace.",
+            ));
+        }
+        let (admin, cell_id) = open_cell(cx, input.admin_port, &app_id, &grant.role).await?;
+        let mut review = format!(
+            "New write key for `{app_id}` ({}), agent {}.\nIt will be able to call:\n",
+            profile.environment(),
+            cell_id.agent_pubkey()
+        );
+        for (zome, functions) in &grant.write_functions {
+            review.push_str(&format!("  {zome}: {}\n", functions.join(", ")));
+        }
+        let passphrase = self.0.ask(&review, true).await?;
+        check_passphrase(&passphrase)?;
+
+        // Last, because it cannot be undone.
+        let pending = Pending::open(&path)?;
+        let functions = &grant.write_functions;
+        let signing = admin.authorise(&cell_id, functions).await?;
+        let text = seal(cx, &app_id, &cell_id, functions, &signing, &passphrase)?;
+        pending
+            .save(&text, input.replace)
+            .map_err(|e| key_lost(&path, &e))?;
+        Ok(WriteSummary {
+            write_key: path.display().to_string(),
+            app_id,
+            dna_hash: cell_id.dna_hash().to_string(),
+            agent: cell_id.agent_pubkey().to_string(),
+            signing_key: signing.signing_agent_key.to_string(),
+            functions: functions.clone(),
+        })
     }
 }
 
@@ -279,7 +412,7 @@ impl Operation for TokenRefresh {
         let pending = Pending::open(&path)?;
         let fresh = admin.issue_token(&app_id).await?;
         let old = std::mem::replace(&mut credentials.app_token, fresh);
-        pending.save(&credentials, true).map_err(|e| {
+        pending.save(&credentials.to_json(), true).map_err(|e| {
             ToolError::invalid_input(format!("cannot save {}: {e}", path.display()))
         })?;
         // After a restart the conductor has already forgotten it, so failing is fine.
@@ -355,13 +488,31 @@ impl Operation for GrantTest {
 mod tests {
     use super::*;
     use hctk_profile::Profile;
+    use zeroize::Zeroizing;
+
+    struct Nobody;
+
+    #[async_trait]
+    impl AskPassphrase for Nobody {
+        async fn ask(&self, _: &str, _: bool) -> Result<Zeroizing<String>, ToolError> {
+            panic!("asked for a passphrase")
+        }
+    }
 
     #[test]
     fn mcp_refuses_every_operation_here() {
         let mut all = Registry::new();
-        register(&mut all).unwrap();
+        register(&mut all, Arc::new(Nobody)).unwrap();
         let names: Vec<String> = all.iter().map(|op| op.meta().name.to_string()).collect();
-        assert_eq!(names, ["grant.create", "grant.test", "token.refresh"]);
+        assert_eq!(
+            names,
+            [
+                "grant.create",
+                "grant.create_write",
+                "grant.test",
+                "token.refresh"
+            ]
+        );
         for name in &names {
             let mut one = Registry::new();
             one.register_dyn(all.get(name).unwrap().clone()).unwrap();
@@ -406,5 +557,15 @@ mod tests {
         }
         let error = GrantCreate.run(&cx, input(Some("unyt-1.0"))).await;
         assert_eq!(error.err().unwrap().code, ErrorCode::ConductorUnavailable);
+
+        // No confirmation is enough for a key that writes.
+        let input = GrantCreateWriteIn {
+            admin_port: 1,
+            app_id: Some("app".into()),
+            write_key: Some("/nonexistent/write.json".into()),
+            replace: false,
+        };
+        let error = GrantCreateWrite(Arc::new(Nobody)).run(&cx, input).await;
+        assert_eq!(error.err().unwrap().code, ErrorCode::PolicyDenied);
     }
 }

@@ -135,6 +135,11 @@ async fn nothing_is_granted_on_a_closed_chain() {
 
     let closed = setup.chain().await;
     assert!(closed.closed);
+    // The conductor refuses this itself, which matters to `hctk approve`: it has no
+    // admin port, so it cannot look at the chain first.
+    let late = setup.call("write_note", "\"after the end\"");
+    assert_ne!(late.exit_code, 0, "{}", late.stdout);
+    assert_eq!(setup.chain().await, closed);
     std::fs::remove_file(&setup.credentials).unwrap();
     let refused = setup.admin_command(["grant", "create"]);
     assert_eq!(refused.exit_code, 6, "{}", refused.stdout);

@@ -12,7 +12,14 @@ workspace = true
 [features]
 # Everything that needs an admin port. `cargo xtask check-pins` allows it for the
 # `hctk` command line and the tests only, never for the MCP server.
-admin = ["dep:async-trait", "dep:hctk-profile", "dep:schemars", "dep:tempfile"]
+admin = [
+  "dep:async-trait",
+  "dep:hctk-profile",
+  "dep:schemars",
+  "dep:sodoken",
+  "dep:tempfile",
+  "dep:zeroize",
+]
 
 [dependencies]
 anyhow.workspace = true
@@ -31,8 +38,10 @@ holochain_zome_types.workspace = true
 schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sodoken = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["net", "sync"] }
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 hctk-profile.workspace = true

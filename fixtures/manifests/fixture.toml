@@ -1,0 +1,30 @@
+# For the tool 4 tests, which install the fixture hApp in a local sandbox.
+
+[profile]
+name = "notes-sandbox"
+environment = "sandbox"
+holochain = "0.7.2"
+holochain_client = "0.9.1"
+rave_engine = "0.16.0"
+
+[toolchain]
+hc = "0.7.2"
+lair_keystore = "0.9.0"
+rustc = "1.95.0"
+
+[library]
+hdk = "0.7.1"
+hdi = "0.8.1"
+unyt_app = "5df508cf45b305ff94bf37577b9fc22d78cdf913"
+smart_agreement_library = "b1b5b60cf1f917b8871d283f1832897b77ef3e47"
+
+[grant]
+app_id = "fixture"
+role = "fixture"
+
+[grant.functions]
+fixture_coordinator = ["list_notes", "has_action", "echo_kinds", "echo_unit"]
+
+# For a second key, which only `hctk approve` uses.
+[grant.write_functions]
+fixture_coordinator = ["write_note", "write_slowly"]

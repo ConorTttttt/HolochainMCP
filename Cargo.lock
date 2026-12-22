@@ -1249,17 +1249,42 @@ dependencies = [
 name = "hctk"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "clap",
+ "hctk-approval",
  "hctk-auditor",
  "hctk-cli-host",
  "hctk-compat",
  "hctk-conductor-client",
  "hctk-docs-index",
+ "hctk-happ-manifest",
  "hctk-ledger",
  "hctk-ops",
  "hctk-profile",
  "hctk-runtime",
+ "holochain_client",
+ "rpassword",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
  "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "hctk-approval"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "getrandom 0.3.4",
+ "hctk-ops",
+ "hctk-profile",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -1319,8 +1344,10 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "sodoken",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1361,6 +1388,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hctk-happ-manifest"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "hctk-approval",
+ "hctk-conductor-client",
+ "hctk-ops",
+ "hctk-profile",
+ "holo_hash",
+ "holochain_client",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "yaml_serde",
+]
+
+[[package]]
 name = "hctk-ledger"
 version = "0.1.0"
 dependencies = [
@@ -1381,10 +1429,12 @@ name = "hctk-mcp"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hctk-approval",
  "hctk-auditor",
  "hctk-compat",
  "hctk-conductor-client",
  "hctk-docs-index",
+ "hctk-happ-manifest",
  "hctk-ledger",
  "hctk-mcp-host",
  "hctk-ops",

@@ -3,6 +3,7 @@
 use clap::{Args, Parser, Subcommand};
 use hctk_conductor_client::Session;
 use hctk_docs_index::IndexHandle;
+use hctk_happ_manifest::Bundle;
 use hctk_ledger::Source;
 use hctk_mcp_host::serve_stdio;
 use hctk_ops::{Ctx, McpRegistry, Registry, ToolError};
@@ -40,6 +41,9 @@ enum Server {
     Runtime(RuntimeArgs),
     /// One agent's Unyt balance and history, checked and explained. Read only
     Unyt(UnytArgs),
+    /// The tools of one hApp, from a bundle that `hctk happ build` made. A write tool only
+    /// prepares an approval
+    Happ(HappArgs),
 }
 
 #[derive(Args)]
@@ -72,6 +76,15 @@ struct UnytArgs {
     recording: Option<PathBuf>,
 }
 
+#[derive(Args)]
+struct HappArgs {
+    #[command(flatten)]
+    runtime: RuntimeArgs,
+    /// Directory of the bundle
+    #[arg(long, value_name = "PATH")]
+    bundle: PathBuf,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let Command::Serve { server } = Cli::parse().command;
@@ -86,9 +99,14 @@ async fn main() -> ExitCode {
         Server::Docs(args) => ("docs", docs(args)),
         Server::Runtime(args) => ("runtime", runtime(args)),
         Server::Unyt(args) => ("unyt", unyt(args)),
+        Server::Happ(args) => ("happ", happ(args).await),
     };
-    let (registry, cx) = match ready {
-        Ok(ready) => ready,
+    let (registry, cx, name) = match ready {
+        // The environment is in the name, so two servers cannot be confused.
+        Ok(Ready { registry, cx, name }) => {
+            let name = name.unwrap_or_else(|| format!("hctk-{group}-{}", cx.profile.environment()));
+            (registry, cx, name)
+        }
         Err(error) => {
             eprintln!("hctk-mcp: {error}");
             if let Some(hint) = &error.hint {
@@ -97,8 +115,6 @@ async fn main() -> ExitCode {
             return ExitCode::from(error.exit_code());
         }
     };
-    // The environment is in the name, so two servers cannot be confused.
-    let name = format!("hctk-{group}-{}", cx.profile.environment());
     match serve_stdio(&name, registry, cx).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -108,30 +124,47 @@ async fn main() -> ExitCode {
     }
 }
 
+struct Ready {
+    registry: McpRegistry,
+    cx: Ctx,
+    /// Instead of the group's usual name.
+    name: Option<String>,
+}
+
+impl Ready {
+    fn new(registry: Registry, cx: Ctx) -> Result<Self, ToolError> {
+        Ok(Self {
+            registry: registry.for_mcp()?,
+            cx,
+            name: None,
+        })
+    }
+}
+
 /// Loads everything now, so that a bad profile or index stops the launch.
-fn docs(args: DocsArgs) -> Result<(McpRegistry, Ctx), ToolError> {
+fn docs(args: DocsArgs) -> Result<Ready, ToolError> {
     let profile = Profile::resolve(&args.profile)?;
     let index = Arc::new(IndexHandle::new(args.index));
     index.get(&profile)?;
     let mut registry = Registry::new();
     hctk_docs_index::register(&mut registry, index)?;
     hctk_compat::register(&mut registry)?;
-    Ok((registry.for_mcp()?, Ctx::new(profile)))
+    Ready::new(registry, Ctx::new(profile))
 }
 
 /// Checks the credentials now, so that a file for another profile stops the launch.
 /// The conductor may be down: each call connects if it needs to.
-fn runtime(args: RuntimeArgs) -> Result<(McpRegistry, Ctx), ToolError> {
+fn runtime(args: RuntimeArgs) -> Result<Ready, ToolError> {
     let cx = Ctx::new(Profile::resolve(&args.profile)?);
     let session = Arc::new(Session::new(args.credentials));
     session.credentials(&cx)?;
     let mut registry = Registry::new();
     hctk_runtime::register(&mut registry, session)?;
-    Ok((registry.for_mcp()?, cx))
+    Ready::new(registry, cx)
 }
 
 /// Checks the credentials or the recording now, as [`runtime`] does.
-fn unyt(args: UnytArgs) -> Result<(McpRegistry, Ctx), ToolError> {
+fn unyt(args: UnytArgs) -> Result<Ready, ToolError> {
     let cx = Ctx::new(Profile::resolve(&args.runtime.profile)?);
     let source = match &args.recording {
         Some(path) => Source::recording(path)?,
@@ -141,5 +174,24 @@ fn unyt(args: UnytArgs) -> Result<(McpRegistry, Ctx), ToolError> {
     let mut registry = Registry::new();
     hctk_ledger::register(&mut registry, source.clone())?;
     hctk_auditor::register(&mut registry, source)?;
-    Ok((registry.for_mcp()?, cx))
+    Ready::new(registry, cx)
+}
+
+/// Checks the bundle against the profile, the credentials and the running cell. The
+/// conductor may be down: each call checks the cell again when it connects.
+async fn happ(args: HappArgs) -> Result<Ready, ToolError> {
+    let cx = Ctx::new(Profile::resolve(&args.runtime.profile)?);
+    let bundle = Arc::new(Bundle::load(&args.bundle)?);
+    let session = Arc::new(Session::new(args.runtime.credentials));
+    if !hctk_happ_manifest::check_launch(&bundle, &session, &cx).await? {
+        eprintln!("hctk-mcp: the conductor does not answer yet; each call will try again");
+    }
+    let mut registry = Registry::new();
+    hctk_happ_manifest::register(&mut registry, &bundle, &session)?;
+    hctk_approval::register(&mut registry)?;
+    let name = Some(bundle.server_name(&cx));
+    Ok(Ready {
+        name,
+        ..Ready::new(registry, cx)?
+    })
 }

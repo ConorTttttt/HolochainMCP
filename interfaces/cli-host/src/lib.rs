@@ -5,6 +5,8 @@
 
 mod render;
 
+pub use render::visible;
+
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use hctk_ops::{Ctx, DynOperation, Registry, ToolError};
 use serde_json::{Map, Number, Value};
@@ -24,8 +26,32 @@ pub struct Outcome {
 }
 
 /// Adds a subcommand for each operation, and the `--json` flag.
-pub fn add_commands(mut command: Command, registry: &Registry) -> Command {
-    command = command
+pub fn add_commands(command: Command, registry: &Registry) -> Command {
+    let mut command = with_json(command);
+    for op in registry.iter() {
+        let name = op.meta().name.to_string();
+        let parts: Vec<&str> = name.split('.').collect();
+        command = insert(command, &parts, op.as_ref(), &[]);
+    }
+    command
+}
+
+/// Like [`add_commands`], for the operations of one group, without the group's name.
+///
+/// `reserved` holds the flags that the program adds, beyond the usual ones.
+pub fn add_group(command: Command, registry: &Registry, group: &str, reserved: &[&str]) -> Command {
+    let mut command = with_json(command);
+    for op in registry.iter() {
+        let name = op.meta().name.to_string();
+        if let Some(name) = name.strip_prefix(group).and_then(|n| n.strip_prefix('.')) {
+            command = command.subcommand(leaf(name, op.as_ref(), reserved));
+        }
+    }
+    command
+}
+
+fn with_json(command: Command) -> Command {
+    command
         .subcommand_required(true)
         .arg_required_else_help(true)
         .arg(
@@ -34,34 +60,28 @@ pub fn add_commands(mut command: Command, registry: &Registry) -> Command {
                 .global(true)
                 .action(ArgAction::SetTrue)
                 .help("Print the result, or the error, as one JSON object"),
-        );
-    for op in registry.iter() {
-        let name = op.meta().name.to_string();
-        let parts: Vec<&str> = name.split('.').collect();
-        command = insert(command, &parts, op.as_ref());
-    }
-    command
+        )
 }
 
-fn insert(command: Command, parts: &[&str], op: &dyn DynOperation) -> Command {
+fn insert(command: Command, parts: &[&str], op: &dyn DynOperation, reserved: &[&str]) -> Command {
     let [part, rest @ ..] = parts else {
         return command;
     };
     let existing = command.find_subcommand(part).is_some();
     if rest.is_empty() {
-        return command.subcommand(leaf(part, op));
+        return command.subcommand(leaf(part, op, reserved));
     }
     if existing {
-        return command.mut_subcommand(*part, |child| insert(child, rest, op));
+        return command.mut_subcommand(*part, |child| insert(child, rest, op, reserved));
     }
     let group = Command::new(part.to_string())
         .about(format!("The {part} operations"))
         .subcommand_required(true)
         .arg_required_else_help(true);
-    command.subcommand(insert(group, rest, op))
+    command.subcommand(insert(group, rest, op, reserved))
 }
 
-fn leaf(name: &str, op: &dyn DynOperation) -> Command {
+fn leaf(name: &str, op: &dyn DynOperation, reserved: &[&str]) -> Command {
     let schema = op.input_schema();
     let mut command = Command::new(name.to_owned())
         .about(op.meta().summary.to_string())
@@ -73,7 +93,7 @@ fn leaf(name: &str, op: &dyn DynOperation) -> Command {
                 .help("Pass the whole input as one JSON object"),
         );
     for field in fields(&schema) {
-        command = command.arg(field.arg());
+        command = command.arg(field.arg(reserved));
     }
     command
 }
@@ -138,7 +158,7 @@ impl Field<'_> {
         format!("field:{}", self.name)
     }
 
-    fn arg(&self) -> Arg {
+    fn arg(&self, reserved: &[&str]) -> Arg {
         let mut help = self.schema["description"]
             .as_str()
             .unwrap_or_default()
@@ -154,7 +174,7 @@ impl Field<'_> {
             arg = arg.required_unless_present(WHOLE_INPUT);
         } else {
             let mut flag = self.name.replace('_', "-");
-            if RESERVED.contains(&flag.as_str()) {
+            if RESERVED.contains(&flag.as_str()) || reserved.contains(&flag.as_str()) {
                 flag.insert_str(0, "input-");
             }
             arg = arg.long(flag);
@@ -198,9 +218,10 @@ fn parse_integer(text: &str) -> Result<Value, String> {
 /// Finds the operation that the arguments chose, and its input.
 fn selected<'a>(
     registry: &'a Registry,
+    group: Option<&str>,
     mut matches: &ArgMatches,
 ) -> Option<(&'a dyn DynOperation, Value)> {
-    let mut parts = Vec::new();
+    let mut parts: Vec<&str> = group.into_iter().collect();
     while let Some((name, child)) = matches.subcommand() {
         parts.push(name);
         matches = child;
@@ -219,8 +240,28 @@ fn selected<'a>(
 
 /// Runs the chosen operation.
 pub async fn run(registry: &Registry, cx: &Ctx, matches: &ArgMatches) -> Outcome {
-    let json = matches.get_flag(JSON);
-    let Some((op, input)) = selected(registry, matches) else {
+    run_selected(registry, cx, matches, None, matches.get_flag(JSON)).await
+}
+
+/// Runs the operation chosen from commands that [`add_group`] made.
+pub async fn run_group(
+    registry: &Registry,
+    cx: &Ctx,
+    matches: &ArgMatches,
+    group: &str,
+    json: bool,
+) -> Outcome {
+    run_selected(registry, cx, matches, Some(group), json).await
+}
+
+async fn run_selected(
+    registry: &Registry,
+    cx: &Ctx,
+    matches: &ArgMatches,
+    group: Option<&str>,
+    json: bool,
+) -> Outcome {
+    let Some((op, input)) = selected(registry, group, matches) else {
         return failure(&ToolError::invalid_input("no such command"), json);
     };
     match registry.call(cx, &op.meta().name, input).await {

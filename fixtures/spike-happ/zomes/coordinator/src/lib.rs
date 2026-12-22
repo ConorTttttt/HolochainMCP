@@ -52,3 +52,82 @@ pub fn write_note(body: String) -> ExternResult<ActionHash> {
 pub fn close_chain(_: ()) -> ExternResult<ActionHash> {
     hdk::prelude::close_chain(None)
 }
+
+/// One of each value that a manifest has a type for and JSON does not.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Kinds {
+    pub hash: ActionHash,
+    pub hash_text: ActionHashB64,
+    pub count: i64,
+    pub total: u64,
+    pub at: Timestamp,
+    pub bytes: Signature,
+    pub amount: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EchoedKinds {
+    pub kinds: Kinds,
+    /// What arrived, worked out in here, so that two mistakes cannot cancel out.
+    pub seen: String,
+}
+
+#[hdk_extern]
+pub fn echo_kinds(kinds: Kinds) -> ExternResult<EchoedKinds> {
+    let sum: u64 = kinds.bytes.0.iter().map(|b| u64::from(*b)).sum();
+    let seen = format!(
+        "{} {} {} {} {sum}",
+        kinds.hash,
+        kinds.count,
+        kinds.total,
+        kinds.at.as_micros()
+    );
+    Ok(EchoedKinds { kinds, seen })
+}
+
+/// Takes nothing and returns nothing.
+#[hdk_extern]
+pub fn echo_unit(_: ()) -> ExternResult<()> {
+    Ok(())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ListInput {
+    pub limit: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct NoteRecord {
+    pub hash: ActionHash,
+    pub created_at: Timestamp,
+    pub note: Note,
+}
+
+/// This agent's notes, newest first.
+#[hdk_extern]
+pub fn list_notes(input: ListInput) -> ExternResult<Vec<NoteRecord>> {
+    let records = query(ChainQueryFilter::new().include_entries(true))?;
+    let notes = records.into_iter().rev().filter_map(|record| {
+        let note = record.entry().to_app_option::<Note>().ok()??;
+        Some(NoteRecord {
+            hash: record.action_address().clone(),
+            created_at: record.action().timestamp(),
+            note,
+        })
+    });
+    Ok(notes.take(input.limit).collect())
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SlowNote {
+    pub body: String,
+    pub milliseconds: u32,
+}
+
+/// Writes, and answers late, so that tests can give up on a write that lands.
+#[hdk_extern]
+pub fn write_slowly(input: SlowNote) -> ExternResult<ActionHash> {
+    let hash = create_entry(&EntryTypes::Note(Note { body: input.body }))?;
+    slow_read(input.milliseconds)?;
+    Ok(hash)
+}

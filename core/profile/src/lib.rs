@@ -7,9 +7,24 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The profile used when none is named.
 pub const DEFAULT_PROFILE: &str = "unyt-1.0";
+
+/// How long a person has to approve a write, unless the profile says otherwise.
+const APPROVAL_SECONDS: u32 = 60 * 60;
+const MAX_APPROVAL_SECONDS: u32 = 24 * 60 * 60;
+/// Unyt's coordinator zome.
+const UNYT_ZOME: &str = "transactor";
+/// Its functions that spend, and `sign`, which signs any JSON with the agent's key.
+const UNYT_NEVER: [&str; 5] = [
+    "create_commitment",
+    "create_parked_spend",
+    "create_proposal",
+    "execute_rave",
+    "sign",
+];
 
 /// Where a profile's network lives. Each value has its own Unyt link target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -145,6 +160,10 @@ pub struct Grant {
     pub role: String,
     /// Zome name to the functions that the key may call. Reads only.
     pub functions: BTreeMap<String, Vec<String>>,
+    /// Zome name to the functions that a second key may call, once a person has
+    /// approved each call. Never on a live profile.
+    #[serde(default)]
+    pub write_functions: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -157,6 +176,8 @@ pub struct Limits {
     /// Unit symbol to exact decimal string.
     #[serde(default)]
     pub max_per_draft: BTreeMap<String, String>,
+    /// Use [`Profile::approval_lifetime`], which applies the default.
+    pub approval_seconds: Option<u32>,
 }
 
 impl Profile {
@@ -187,8 +208,13 @@ impl Profile {
     ///
     /// A name is looked up in the `profiles/` directory under [`find_home`].
     pub fn resolve(name_or_path: &str) -> Result<Self, ProfileError> {
+        Self::load(&Self::locate(name_or_path)?)
+    }
+
+    /// The file that [`Profile::resolve`] reads.
+    pub fn locate(name_or_path: &str) -> Result<PathBuf, ProfileError> {
         if name_or_path.contains(std::path::MAIN_SEPARATOR) || name_or_path.ends_with(".toml") {
-            return Self::load(Path::new(name_or_path));
+            return Ok(name_or_path.into());
         }
         let Some(home) = find_home() else {
             return Err(ProfileError::NotFound {
@@ -204,7 +230,7 @@ impl Profile {
                 searched: format!("{} does not exist", path.display()),
             });
         }
-        Self::load(&path)
+        Ok(path)
     }
 
     pub fn name(&self) -> &str {
@@ -220,6 +246,21 @@ impl Profile {
         self.limits
             .allow_drafts
             .unwrap_or(self.environment() != Environment::Live)
+    }
+
+    pub fn approval_lifetime(&self) -> Duration {
+        let seconds = self.limits.approval_seconds.unwrap_or(APPROVAL_SECONDS);
+        Duration::from_secs(seconds.into())
+    }
+
+    /// Where this environment's credentials, approvals and audit log are kept:
+    /// `$XDG_STATE_HOME/hctk/<environment>`. `None` if there is no home directory.
+    pub fn state_dir(&self) -> Option<PathBuf> {
+        let set = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        let state = set("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(set("HOME")?).join(".local/state")))?;
+        Some(state.join("hctk").join(self.environment().as_str()))
     }
 
     fn validate(&self) -> Result<(), ProfileError> {
@@ -284,15 +325,30 @@ impl Profile {
             if grant.functions.is_empty() {
                 return Err(invalid("grant.functions", "list at least one function"));
             }
-            for (zome, functions) in &grant.functions {
-                let field = format!("grant.functions.{zome}");
-                identifier(&field, zome)?;
-                if functions.is_empty() {
-                    return Err(invalid(&field, "list at least one function"));
+            check_functions("grant.functions", &grant.functions, false)?;
+            check_functions("grant.write_functions", &grant.write_functions, true)?;
+            if !grant.write_functions.is_empty() && id.environment == Environment::Live {
+                return Err(invalid(
+                    "grant.write_functions",
+                    "a live profile cannot hold a key that writes",
+                ));
+            }
+            for (zome, writes) in &grant.write_functions {
+                let reads = grant.functions.get(zome).into_iter().flatten();
+                if let Some(both) = reads.into_iter().find(|read| writes.contains(read)) {
+                    return Err(invalid(
+                        "grant.write_functions",
+                        &format!("`{zome}.{both}` is also in grant.functions, which is for reads"),
+                    ));
                 }
-                for function in functions {
-                    identifier(&field, function)?;
-                }
+            }
+        }
+        if let Some(seconds) = self.limits.approval_seconds {
+            if !(1..=MAX_APPROVAL_SECONDS).contains(&seconds) {
+                return Err(invalid(
+                    "limits.approval_seconds",
+                    &format!("expected 1 to {MAX_APPROVAL_SECONDS}"),
+                ));
             }
         }
         for payee in &self.limits.payees {
@@ -303,6 +359,45 @@ impl Profile {
         }
         Ok(())
     }
+}
+
+/// Why no key or tool may have this function, whatever a profile or manifest says.
+///
+/// Unyt payments are submitted by a person in Unyt's own app, and never through an
+/// approval here. So nothing that writes to Unyt's zome can be approved, and nothing
+/// that spends or signs can pass as a read.
+pub fn forbidden(zome: &str, function: &str, write: bool) -> Option<&'static str> {
+    if zome != UNYT_ZOME {
+        return None;
+    }
+    if UNYT_NEVER.contains(&function) {
+        return Some("it can spend or sign for the agent, which only the Unyt app may do");
+    }
+    write.then_some("nothing here may write to Unyt. Use the Unyt app")
+}
+
+fn check_functions(
+    field: &str,
+    zomes: &BTreeMap<String, Vec<String>>,
+    write: bool,
+) -> Result<(), ProfileError> {
+    for (zome, functions) in zomes {
+        let field = format!("{field}.{zome}");
+        identifier(&field, zome)?;
+        if functions.is_empty() {
+            return Err(invalid(&field, "list at least one function"));
+        }
+        for function in functions {
+            identifier(&field, function)?;
+            if let Some(reason) = forbidden(zome, function, write) {
+                return Err(invalid(
+                    &field,
+                    &format!("`{function}` is refused: {reason}"),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The directory that holds `profiles/` and the built index: `HCTK_HOME` if it
@@ -496,12 +591,56 @@ mod tests {
     }
 
     #[test]
+    fn write_functions_are_apart_from_reads_and_never_live_or_unyt() {
+        let grant = |writes: &str| {
+            let text = BASE.replace(
+                "[limits]",
+                &format!("[grant.write_functions]\n{writes}\n[limits]"),
+            );
+            Profile::parse(&text)
+        };
+        grant("notes = [\"create_note\"]").unwrap();
+        for (writes, reason) in [
+            ("transactor = [\"create_accept\"]", "Unyt app"),
+            ("transactor = [\"execute_rave\"]", "spend or sign"),
+            ("notes = []", "at least one"),
+            ("notes = [\"*\"]", "plain name"),
+        ] {
+            let error = grant(writes).unwrap_err().to_string();
+            assert!(error.contains(reason), "{writes}: {error}");
+        }
+        for never in UNYT_NEVER {
+            let text = BASE.replacen("\"whoami\"", &format!("\"{never}\""), 1);
+            assert!(Profile::parse(&text).is_err(), "{never} passed as a read");
+        }
+
+        let notes = BASE.replace("transactor", "notes");
+        let write = |function: &str| {
+            let writes = format!("[grant.write_functions]\nnotes = [\"{function}\"]\n[limits]");
+            notes.replace("[limits]", &writes)
+        };
+        Profile::parse(&write("create_note")).unwrap();
+        let error = Profile::parse(&write("whoami")).unwrap_err().to_string();
+        assert!(error.contains("also in grant.functions"), "{error}");
+        let live = write("create_note")
+            .replace("\"sandbox\"", "\"live\"")
+            .replace(
+                "link_base = \"unyt-app-dev://\"",
+                &format!("dna_hash = \"{DNA}\"\nlink_base = \"https://link.unyt.co\""),
+            );
+        let error = Profile::parse(&live).unwrap_err().to_string();
+        assert!(error.contains("live profile cannot"), "{error}");
+    }
+
+    #[test]
     fn bad_values_are_refused() {
         for (from, to) in [
             ("holochain = \"0.7.2\"", "holochain = \"^0.7\""),
             ("hc = \"0.7.2\"", "hc = \"0.7.2-rc.1\""),
             ("\"sandbox\"", "\"staging\""),
             ("[limits]", "[limits]\nunknown = 1"),
+            ("[limits]", "[limits]\napproval_seconds = 0"),
+            ("[limits]", "[limits]\napproval_seconds = 86401"),
             ("[limits]", "[limits]\npayees = [\"uhCAkshort\"]"),
             ("[limits]", "[limits]\nmax_per_draft = { HF = \"0.0\" }"),
             ("[limits]", "[limits]\nmax_per_draft = { HF = \"1e3\" }"),
