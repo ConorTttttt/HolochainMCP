@@ -4,7 +4,8 @@ use crate::Effect;
 use hctk_profile::ProfileError;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// Stable error codes. Clients match on these, so never rename one.
@@ -110,8 +111,8 @@ pub struct ToolError {
     pub retry: Retry,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Map::is_empty")]
-    pub context: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub context: BTreeMap<String, Value>,
 }
 
 impl ToolError {
@@ -121,7 +122,7 @@ impl ToolError {
             message: message.into(),
             retry: code.retry(),
             hint: None,
-            context: Map::new(),
+            context: BTreeMap::new(),
         }
     }
 

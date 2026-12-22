@@ -35,10 +35,18 @@ jobs:
         run: cargo xtask check-pins
       - name: Format
         run: cargo fmt --check
+      # Clippy and the tests cover `default-members` in Cargo.toml: every crate except
+      # `unyt/types`, which joins in week 4.
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # Above, the command line turns the admin feature on for the whole build. This
+      # is the client as a server links it.
+      - name: Clippy without the admin feature
+        run: cargo clippy --locked -p hctk-conductor-client -- -D warnings
       # The index is not committed, and the end-to-end tests read it.
       - name: Build the documentation index
         run: cargo xtask index build
+      # Includes the sandbox conductor tests, which build the fixture hApp first.
+      # `.config/nextest.toml` runs those one at a time.
       - name: Test
         run: cargo nextest run --locked

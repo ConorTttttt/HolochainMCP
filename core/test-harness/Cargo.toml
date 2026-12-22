@@ -1,0 +1,19 @@
+[package]
+name = "hctk-test-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Fixture hApp and sandbox conductors, for tests only"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+hctk-conductor-client = { workspace = true, features = ["admin"] }
+tempfile.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

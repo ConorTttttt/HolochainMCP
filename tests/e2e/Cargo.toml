@@ -10,4 +10,9 @@ description = "Definition-of-done tests, one file per tool"
 workspace = true
 
 [dependencies]
+hctk-conductor-client = { workspace = true, features = ["admin"] }
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+hctk-test-harness.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

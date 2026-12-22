@@ -1,0 +1,3 @@
+# The HDK supplies randomness from the conductor.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", 'getrandom_backend="custom"']

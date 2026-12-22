@@ -104,10 +104,15 @@ fn fields(schema: &Value) -> Vec<Field<'_>> {
             required,
         })
     };
-    let optional = properties
+    let mut optional: Vec<&str> = properties
         .keys()
-        .filter(|name| !required.contains(&name.as_str()))
-        .filter_map(|name| field(name, false));
+        .map(String::as_str)
+        .filter(|name| !required.contains(name))
+        .collect();
+    // Sorted here, because `serde_json` keeps the declared order instead if any crate
+    // in the build turns that feature on.
+    optional.sort_unstable();
+    let optional = optional.into_iter().filter_map(|name| field(name, false));
     required
         .iter()
         .filter_map(|name| field(name, true))

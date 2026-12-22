@@ -1252,6 +1252,7 @@ dependencies = [
  "clap",
  "hctk-cli-host",
  "hctk-compat",
+ "hctk-conductor-client",
  "hctk-docs-index",
  "hctk-ops",
  "hctk-profile",
@@ -1286,8 +1287,23 @@ dependencies = [
 name = "hctk-conductor-client"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "ed25519-dalek",
  "ham",
+ "hctk-ops",
+ "hctk-profile",
+ "holo_hash",
  "holochain_client",
+ "holochain_conductor_api",
+ "holochain_websocket",
+ "holochain_zome_types",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1310,7 +1326,12 @@ dependencies = [
 name = "hctk-e2e"
 version = "0.1.0"
 dependencies = [
+ "hctk-conductor-client",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-test-harness",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1357,6 +1378,16 @@ dependencies = [
  "serde",
  "thiserror",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "hctk-test-harness"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hctk-conductor-client",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -23,5 +23,32 @@ smart_agreement_library = "b1b5b60cf1f917b8871d283f1832897b77ef3e47"
 [unyt]
 link_base = "unyt-app-dev://"
 
+# What `hctk grant create` lets the scoped key call. Reads only. Leave out `sign`:
+# it signs any JSON with the agent's key.
+[grant]
+role = "alliance"
+
+[grant.functions]
+transactor = [
+  "whoami",
+  "get_ledger",
+  "get_history",
+  "get_transaction",
+  "get_status",
+  "get_actionable_transactions",
+  "get_parked_spend",
+  "get_my_current_applied_credit_limit",
+  "get_all_lane",
+  "get_current_global_definition",
+  "get_global_units_details",
+  "get_latest_conversion_sheet",
+  "get_smart_agreement",
+  "get_all_smart_agreements",
+  "get_code_template",
+  "get_code_templates_by_folder",
+  "get_chain_standing",
+  "hdk_get",
+]
+
 [limits]
 allow_drafts = true

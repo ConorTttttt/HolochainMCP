@@ -94,5 +94,6 @@ fn operations(index: Option<PathBuf>) -> Result<Registry, ToolError> {
     let mut registry = Registry::new();
     hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index)))?;
     hctk_compat::register(&mut registry)?;
+    hctk_conductor_client::admin::register(&mut registry)?;
     Ok(registry)
 }

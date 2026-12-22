@@ -112,9 +112,26 @@ fn check_folders(metadata: &Value, root: &Path) -> Result<Vec<String>> {
             if !allowed(name, &folder, target, target_folder.as_deref()) {
                 problems.push(format!("{name} ({folder}/) must not depend on {target}"));
             }
+            let features = dependency["features"].as_array().into_iter().flatten();
+            let admin = features.into_iter().any(|feature| feature == "admin");
+            if target == "hctk-conductor-client" && admin && !may_administer(name) {
+                problems.push(format!(
+                    "{name} must not enable the admin feature of {target}"
+                ));
+            }
+            let dev = dependency["kind"] == "dev";
+            if target == "hctk-test-harness" && !dev && folder != "tests" {
+                problems.push(format!("{name} may use {target} in tests only"));
+            }
         }
     }
     Ok(problems)
+}
+
+/// The packages that may link code which uses an admin port. Every other one is
+/// refused, so no library can pass the feature on to `hctk-mcp`.
+fn may_administer(name: &str) -> bool {
+    matches!(name, "hctk" | "hctk-test-harness" | "hctk-e2e")
 }
 
 /// The top-level folder of a workspace manifest.
@@ -142,7 +159,43 @@ fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) 
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, check_folders, may_administer};
+    use serde_json::{json, Value};
+    use std::path::Path;
+
+    #[test]
+    fn only_the_command_line_and_tests_may_administer() {
+        for (name, expected) in [
+            ("hctk", true),
+            ("hctk-test-harness", true),
+            ("hctk-e2e", true),
+            ("hctk-mcp", false),
+            ("hctk-mcp-host", false),
+            ("hctk-runtime", false),
+        ] {
+            assert_eq!(may_administer(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_forbidden_feature_or_test_dependency_is_reported() {
+        let problems = |target: &str, kind: Value, features: Value| {
+            let metadata = json!({ "packages": [{
+                "name": "hctk-mcp",
+                "source": null,
+                "manifest_path": "/w/interfaces/bin/hctk-mcp/Cargo.toml",
+                "dependencies": [{
+                    "name": target, "path": "/w/core/x", "kind": kind, "features": features,
+                }],
+            }]});
+            check_folders(&metadata, Path::new("/w")).unwrap().len()
+        };
+        assert_eq!(problems("hctk-conductor-client", json!(null), json!([])), 0);
+        let admin = json!(["admin"]);
+        assert_eq!(problems("hctk-conductor-client", json!(null), admin), 1);
+        assert_eq!(problems("hctk-test-harness", json!("dev"), json!([])), 0);
+        assert_eq!(problems("hctk-test-harness", json!(null), json!([])), 1);
+    }
 
     #[test]
     fn folder_rules() {

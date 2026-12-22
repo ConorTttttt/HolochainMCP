@@ -4,11 +4,36 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Conductor connection and scoped signing (week 2)"
+description = "Conductor connection and scoped signing"
 
 [lints]
 workspace = true
 
+[features]
+# Everything that needs an admin port. `cargo xtask check-pins` allows it for the
+# `hctk` command line and the tests only, never for the MCP server.
+admin = ["dep:async-trait", "dep:hctk-profile", "dep:schemars", "dep:tempfile"]
+
 [dependencies]
+anyhow.workspace = true
+async-trait = { workspace = true, optional = true }
+base64.workspace = true
+ed25519-dalek.workspace = true
 ham.workspace = true
+hctk-ops.workspace = true
+hctk-profile = { workspace = true, optional = true }
+holo_hash.workspace = true
 holochain_client.workspace = true
+holochain_conductor_api.workspace = true
+holochain_websocket.workspace = true
+holochain_zome_types.workspace = true
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+hctk-profile.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

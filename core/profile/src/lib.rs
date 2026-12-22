@@ -77,6 +77,7 @@ pub struct Profile {
     pub toolchain: Toolchain,
     pub library: Library,
     pub unyt: Option<Unyt>,
+    pub grant: Option<Grant>,
     pub limits: Limits,
 }
 
@@ -87,6 +88,7 @@ struct RawProfile {
     toolchain: Toolchain,
     library: Library,
     unyt: Option<Unyt>,
+    grant: Option<Grant>,
     #[serde(default)]
     limits: Limits,
 }
@@ -132,6 +134,19 @@ pub struct Unyt {
     pub link_base: String,
 }
 
+/// What `hctk grant create` asks the conductor to allow. Nothing else can add a
+/// function, so the scope of a key is what a reviewed file says.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    /// The installed app, unless it is named on the command line.
+    pub app_id: Option<String>,
+    /// Role name from the hApp manifest.
+    pub role: String,
+    /// Zome name to the functions that the key may call. Reads only.
+    pub functions: BTreeMap<String, Vec<String>>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
@@ -153,6 +168,7 @@ impl Profile {
             toolchain: raw.toolchain,
             library: raw.library,
             unyt: raw.unyt,
+            grant: raw.grant,
             limits: raw.limits,
         };
         profile.validate()?;
@@ -263,6 +279,22 @@ impl Profile {
                 None => {}
             }
         }
+        if let Some(grant) = &self.grant {
+            identifier("grant.role", &grant.role)?;
+            if grant.functions.is_empty() {
+                return Err(invalid("grant.functions", "list at least one function"));
+            }
+            for (zome, functions) in &grant.functions {
+                let field = format!("grant.functions.{zome}");
+                identifier(&field, zome)?;
+                if functions.is_empty() {
+                    return Err(invalid(&field, "list at least one function"));
+                }
+                for function in functions {
+                    identifier(&field, function)?;
+                }
+            }
+        }
         for payee in &self.limits.payees {
             holo_hash_text("limits.payees", payee, "uhCAk")?;
         }
@@ -289,6 +321,19 @@ fn invalid(field: &str, reason: &str) -> ProfileError {
     ProfileError::Invalid {
         field: field.to_owned(),
         reason: reason.to_owned(),
+    }
+}
+
+/// A role, zome or function name. There are no wildcards.
+fn identifier(field: &str, value: &str) -> Result<(), ProfileError> {
+    let ok = !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid(field, &format!("`{value}` is not a plain name")))
     }
 }
 
@@ -375,6 +420,25 @@ mod tests {
     }
 
     #[test]
+    fn shipped_grants_hold_reads_only() {
+        for text in [BASE, CANDIDATE] {
+            let grant = Profile::parse(text).unwrap().grant.unwrap();
+            let functions = &grant.functions["transactor"];
+            assert_eq!((grant.functions.len(), functions.len()), (1, 18));
+            // `sign` signs any JSON with the agent's key. The rest spend.
+            for write in [
+                "sign",
+                "create_commitment",
+                "create_proposal",
+                "create_parked_spend",
+                "execute_rave",
+            ] {
+                assert!(!functions.iter().any(|f| f == write), "{write}");
+            }
+        }
+    }
+
+    #[test]
     fn each_environment_accepts_only_its_own_link_base() {
         for environment in Environment::ALL {
             for target in Environment::ALL {
@@ -441,6 +505,9 @@ mod tests {
             ("[limits]", "[limits]\npayees = [\"uhCAkshort\"]"),
             ("[limits]", "[limits]\nmax_per_draft = { HF = \"0.0\" }"),
             ("[limits]", "[limits]\nmax_per_draft = { HF = \"1e3\" }"),
+            ("\"whoami\"", "\"*\""),
+            ("\"whoami\"", "\"\""),
+            ("role = \"alliance\"", "role = \"\""),
             ("name = \"unyt-1.0\"", "name = \"../x\""),
             ("5df508cf45b305ff94bf37577b9fc22d78cdf913", "5df508cf"),
         ] {
