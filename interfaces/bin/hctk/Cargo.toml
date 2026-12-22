@@ -1,0 +1,19 @@
+[package]
+name = "hctk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Command-line interface"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+hctk-cli-host.workspace = true
+hctk-compat.workspace = true
+hctk-docs-index.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

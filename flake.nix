@@ -30,8 +30,14 @@
             ++ (with pkgs; [
               nodejs_24 # For UI development
               binaryen # For WASM optimisation
+              cargo-nextest # Test runner
+              sccache # Compiler cache; see RUSTC_WRAPPER below
               # Add any other packages you need here
             ]);
+
+          # sccache does not cache incremental builds. Set CARGO_INCREMENTAL=0 in CI
+          # only, so that local rebuilds stay incremental.
+          RUSTC_WRAPPER = "sccache";
 
           shellHook = ''
             export PS1='\[\033[1;34m\][holonix:\w]\$\[\033[0m\] '

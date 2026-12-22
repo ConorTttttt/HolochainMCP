@@ -1,0 +1,21 @@
+[package]
+name = "hctk-ops"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Operation contract, registry and tool errors"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+hctk-profile.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

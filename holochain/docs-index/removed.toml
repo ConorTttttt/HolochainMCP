@@ -1,0 +1,338 @@
+# Names that an earlier release had and the pinned release does not.
+#
+# `cargo xtask index build` fails if a name here still exists in the pinned
+# sources, or if a replacement does not. To find candidates after a version bump:
+#
+#     cargo xtask index diff --source <crate> <unpacked older release>
+#
+# `last_seen` is the latest release of `source` that was checked and had the name.
+# A removed type also covers its members, so `Create` answers for `Create::author`.
+#
+# Not listed: `Update`, `Delete`, `CreateLink` and `DeleteLink`. In 0.6 they were
+# action structs. The names now belong to DHT operation structs.
+
+[[removed]]
+path = "Action::signer"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "Action::author"
+note = "In 0.7.0 the two differed only for a CloseChain that migrated to a new agent key. In 0.7.1 the author always signs."
+
+[[removed]]
+path = "ZomeCallCapGrant"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "CapGrant"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. Build one with CapGrant::new_zome_call_grant."
+
+[[removed]]
+path = "DesensitizedZomeCallCapGrant"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "DesensitizedCapGrant"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability."
+
+[[removed]]
+path = "CapAccess::Unrestricted"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "GrantConstraint::Unrestricted"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. CapAccess still exists, but now says who is calling."
+
+[[removed]]
+path = "CapAccess::Transferable"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "GrantConstraint::Transferable"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. CapAccess still exists, but now says who is calling."
+
+[[removed]]
+path = "CapAccess::Assigned"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "GrantConstraint::Assigned"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. CapAccess still exists, but now says who is calling."
+
+[[removed]]
+path = "CapAccessInfo"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "GrantConstraintInfo"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability."
+
+[[removed]]
+path = "CapAccessType"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "GrantConstraintType"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability."
+
+[[removed]]
+path = "CapGrant::ChainAuthor"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "CapAccess::ChainAuthor"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. CapGrant is now a struct."
+
+[[removed]]
+path = "CapGrant::RemoteAgent"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "CapAccess::RemoteAgent"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability. CapGrant is now a struct."
+
+[[removed]]
+path = "CapGrant::is_valid"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "CapAccess::is_valid_for_zome_call"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability."
+
+[[removed]]
+path = "Entry::as_cap_grant"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "Entry::as_cap_access"
+note = "Capability grants were rewritten in 0.7.1: a CapGrant holds a tag, a GrantConstraint and a Capability."
+
+[[removed]]
+path = "Entry::app_fancy"
+source = "holochain_integrity_types"
+last_seen = "0.7.0"
+replacement = "Entry::app"
+note = "Convert the value to SerializedBytes first."
+
+[[removed]]
+path = "Action::Create"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::Create"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Create"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "CreateData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "Action::Update"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::Update"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Action::Delete"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::Delete"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Action::CreateLink"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::CreateLink"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Action::DeleteLink"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::DeleteLink"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Action::Dna"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::Dna"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "Dna"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "DnaData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "Action::AgentValidationPkg"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::AgentValidationPkg"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "AgentValidationPkg"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "AgentValidationPkgData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "Action::InitZomesComplete"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::InitZomesComplete"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "InitZomesComplete"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "InitZomesCompleteData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "Action::OpenChain"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::OpenChain"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "OpenChain"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "OpenChainData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "Action::CloseChain"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "ActionData::CloseChain"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Match on `action.data`."
+
+[[removed]]
+path = "CloseChain"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "CloseChainData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. The common fields are now on ActionHeader."
+
+[[removed]]
+path = "EntryCreationAction"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "EntryCreationData"
+note = "Since 0.7.0 an Action is a header (author, timestamp, action_seq, prev_action) and an ActionData. Validation callbacks take TypedAction<EntryCreationData>."
+
+[[removed]]
+path = "FlatOp::StoreEntry"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "FlatOp::CreateEntry"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "FlatOp::StoreRecord"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "FlatOp::CreateRecord"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "FlatOp::RegisterUpdate"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "FlatOp::Update"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "FlatOp::RegisterDelete"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "FlatOp::Delete"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "FlatOp::RegisterAgentActivity"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "FlatOp::AgentActivity"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "FlatOp::RegisterCreateLink"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "OpLink::CreateLink"
+note = "DHT operations were renamed in 0.7.0. Match FlatOp::Link(OpLink::CreateLink { .. })."
+
+[[removed]]
+path = "FlatOp::RegisterDeleteLink"
+source = "hdi"
+last_seen = "0.7.0"
+replacement = "OpLink::DeleteLink"
+note = "DHT operations were renamed in 0.7.0. Match FlatOp::Link(OpLink::DeleteLink { .. })."
+
+[[removed]]
+path = "Op::StoreEntry"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::CreateEntry"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::StoreRecord"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::CreateRecord"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::RegisterUpdate"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::Update"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::RegisterDelete"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::Delete"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::RegisterAgentActivity"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::AgentActivity"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::RegisterCreateLink"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::CreateLink"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "Op::RegisterDeleteLink"
+source = "holochain_integrity_types"
+last_seen = "0.6.0"
+replacement = "Op::DeleteLink"
+note = "DHT operations were renamed in 0.7.0."
+
+[[removed]]
+path = "HdkT::block_agent"
+source = "hdk"
+last_seen = "0.6.0"
+note = "Zomes can no longer block agents. The conductor blocks them after a warrant."
+
+[[removed]]
+path = "HdkT::unblock_agent"
+source = "hdk"
+last_seen = "0.6.0"
+note = "Zomes can no longer block agents. The conductor blocks them after a warrant."
+
+[[removed]]
+path = "AdminWebsocket::graft_records"
+source = "holochain_client"
+last_seen = "0.8.0"
+note = "The admin call was removed in Holochain 0.7."

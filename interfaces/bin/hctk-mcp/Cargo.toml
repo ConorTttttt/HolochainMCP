@@ -1,0 +1,20 @@
+[package]
+name = "hctk-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "MCP server on stdio"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+hctk-compat.workspace = true
+hctk-docs-index.workspace = true
+hctk-mcp-host.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+tracing-subscriber.workspace = true

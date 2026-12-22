@@ -1,0 +1,13 @@
+[package]
+name = "hctk-unyt-types"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The only crate that names rave_engine"
+
+[lints]
+workspace = true
+
+[dependencies]
+rave_engine.workspace = true

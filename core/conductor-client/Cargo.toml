@@ -1,0 +1,14 @@
+[package]
+name = "hctk-conductor-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Conductor connection and scoped signing (week 2)"
+
+[lints]
+workspace = true
+
+[dependencies]
+ham.workspace = true
+holochain_client.workspace = true

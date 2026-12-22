@@ -1,0 +1,26 @@
+# Baseline: the Unyt 1.0.3 library line against the Holochain 0.7.2 conductor.
+# `flake.lock` provides this toolchain.
+
+[profile]
+name = "unyt-1.0"
+environment = "sandbox"            # sandbox | rehearsal | live
+holochain = "0.7.2"
+holochain_client = "0.9.1"
+rave_engine = "0.16.0"
+
+[toolchain]
+hc = "0.7.2"
+lair_keystore = "0.9.0"
+rustc = "1.95.0"
+
+[library]
+hdk = "0.7.1"
+hdi = "0.8.1"
+unyt_app = "5df508cf45b305ff94bf37577b9fc22d78cdf913"
+smart_agreement_library = "b1b5b60cf1f917b8871d283f1832897b77ef3e47"
+
+[unyt]
+link_base = "unyt-app-dev://"
+
+[limits]
+allow_drafts = true

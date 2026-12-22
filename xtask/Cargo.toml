@@ -1,0 +1,19 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Index build and pin checks"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["derive"] }
+hctk-docs-index = { workspace = true, features = ["build"] }
+hctk-profile.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "hctk-cli-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Generates command-line subcommands from a registry"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+hctk-ops.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true

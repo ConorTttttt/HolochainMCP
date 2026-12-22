@@ -1,0 +1,454 @@
+//! Loads and validates version and environment profiles.
+//!
+//! One process loads one profile at launch. A profile that mixes environments,
+//! such as a rehearsal profile holding the live link domain, never loads.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// The profile used when none is named.
+pub const DEFAULT_PROFILE: &str = "unyt-1.0";
+
+/// Where a profile's network lives. Each value has its own Unyt link target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Environment {
+    Sandbox,
+    Rehearsal,
+    Live,
+}
+
+impl Environment {
+    pub const ALL: [Self; 3] = [Self::Sandbox, Self::Rehearsal, Self::Live];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sandbox => "sandbox",
+            Self::Rehearsal => "rehearsal",
+            Self::Live => "live",
+        }
+    }
+
+    /// The only link base this environment accepts.
+    pub fn link_base(self) -> &'static str {
+        match self {
+            Self::Sandbox => "unyt-app-dev://",
+            Self::Rehearsal => "https://link.unyt.dev",
+            Self::Live => "https://link.unyt.co",
+        }
+    }
+}
+
+impl fmt::Display for Environment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProfileError {
+    #[error("no profile named `{name}`: {searched}")]
+    NotFound { name: String, searched: String },
+    #[error("cannot read profile {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("cannot parse profile: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("invalid value for `{field}`: {reason}")]
+    Invalid { field: String, reason: String },
+    /// The profile names a target that belongs to another environment.
+    #[error("a {environment} profile must use link_base `{expected}`, not `{found}`")]
+    EnvironmentMismatch {
+        environment: Environment,
+        expected: &'static str,
+        found: String,
+    },
+}
+
+/// A validated profile. The only ways to obtain one run [`Profile::parse`].
+#[derive(Clone, Debug, Serialize)]
+#[non_exhaustive]
+pub struct Profile {
+    pub profile: Identity,
+    pub toolchain: Toolchain,
+    pub library: Library,
+    pub unyt: Option<Unyt>,
+    pub limits: Limits,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProfile {
+    profile: Identity,
+    toolchain: Toolchain,
+    library: Library,
+    unyt: Option<Unyt>,
+    #[serde(default)]
+    limits: Limits,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Identity {
+    pub name: String,
+    pub environment: Environment,
+    /// Conductor version.
+    pub holochain: String,
+    pub holochain_client: String,
+    pub rave_engine: String,
+}
+
+/// Command-line tools expected beside the conductor.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Toolchain {
+    pub hc: String,
+    pub lair_keystore: String,
+    pub rustc: String,
+}
+
+/// Source pins that the documentation index is built from.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Library {
+    pub hdk: String,
+    pub hdi: String,
+    /// Full commit hash.
+    pub unyt_app: String,
+    /// Full commit hash.
+    pub smart_agreement_library: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unyt {
+    /// Must match the running cell. Optional in the sandbox only, because each
+    /// local network has a new hash.
+    pub dna_hash: Option<String>,
+    pub link_base: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// Use [`Profile::drafts_allowed`], which applies the environment's default.
+    pub allow_drafts: Option<bool>,
+    #[serde(default)]
+    pub payees: Vec<String>,
+    /// Unit symbol to exact decimal string.
+    #[serde(default)]
+    pub max_per_draft: BTreeMap<String, String>,
+}
+
+impl Profile {
+    /// Parses and validates a profile.
+    pub fn parse(text: &str) -> Result<Self, ProfileError> {
+        let raw: RawProfile = toml::from_str(text)?;
+        let profile = Self {
+            profile: raw.profile,
+            toolchain: raw.toolchain,
+            library: raw.library,
+            unyt: raw.unyt,
+            limits: raw.limits,
+        };
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, ProfileError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ProfileError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        Self::parse(&text)
+    }
+
+    /// Loads a profile by path (`./my.toml`) or by name (`unyt-1.0`).
+    ///
+    /// A name is looked up in the `profiles/` directory under [`find_home`].
+    pub fn resolve(name_or_path: &str) -> Result<Self, ProfileError> {
+        if name_or_path.contains(std::path::MAIN_SEPARATOR) || name_or_path.ends_with(".toml") {
+            return Self::load(Path::new(name_or_path));
+        }
+        let Some(home) = find_home() else {
+            return Err(ProfileError::NotFound {
+                name: name_or_path.to_owned(),
+                searched: "no `profiles` directory here or above; set HCTK_HOME or pass a path"
+                    .to_owned(),
+            });
+        };
+        let path = home.join("profiles").join(format!("{name_or_path}.toml"));
+        if !path.is_file() {
+            return Err(ProfileError::NotFound {
+                name: name_or_path.to_owned(),
+                searched: format!("{} does not exist", path.display()),
+            });
+        }
+        Self::load(&path)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.profile.name
+    }
+
+    pub fn environment(&self) -> Environment {
+        self.profile.environment
+    }
+
+    /// Drafts are on by default, except on a live profile, which must opt in.
+    pub fn drafts_allowed(&self) -> bool {
+        self.limits
+            .allow_drafts
+            .unwrap_or(self.environment() != Environment::Live)
+    }
+
+    fn validate(&self) -> Result<(), ProfileError> {
+        let id = &self.profile;
+        let name_ok = !id.name.is_empty()
+            && id
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+        if !name_ok {
+            return Err(invalid(
+                "profile.name",
+                "use letters, digits, `-`, `_` and `.` only",
+            ));
+        }
+        for (field, value) in [
+            ("profile.holochain", &id.holochain),
+            ("profile.holochain_client", &id.holochain_client),
+            ("profile.rave_engine", &id.rave_engine),
+            ("toolchain.hc", &self.toolchain.hc),
+            ("toolchain.lair_keystore", &self.toolchain.lair_keystore),
+            ("toolchain.rustc", &self.toolchain.rustc),
+            ("library.hdk", &self.library.hdk),
+            ("library.hdi", &self.library.hdi),
+        ] {
+            exact_version(field, value)?;
+        }
+        for (field, value) in [
+            ("library.unyt_app", &self.library.unyt_app),
+            (
+                "library.smart_agreement_library",
+                &self.library.smart_agreement_library,
+            ),
+        ] {
+            if value.len() != 40 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(invalid(field, "expected a full 40-character commit hash"));
+            }
+        }
+        if let Some(unyt) = &self.unyt {
+            let environment = id.environment;
+            // Compared whole, so a lookalike such as `link.unyt.co.example` fails.
+            if unyt.link_base != environment.link_base() {
+                return Err(ProfileError::EnvironmentMismatch {
+                    environment,
+                    expected: environment.link_base(),
+                    found: unyt.link_base.clone(),
+                });
+            }
+            match &unyt.dna_hash {
+                Some(hash) => holo_hash_text("unyt.dna_hash", hash, "uhC0k")?,
+                None if environment != Environment::Sandbox => {
+                    return Err(invalid(
+                        "unyt.dna_hash",
+                        "required on rehearsal and live profiles",
+                    ));
+                }
+                None => {}
+            }
+        }
+        for payee in &self.limits.payees {
+            holo_hash_text("limits.payees", payee, "uhCAk")?;
+        }
+        for (unit, amount) in &self.limits.max_per_draft {
+            positive_decimal(&format!("limits.max_per_draft.{unit}"), amount)?;
+        }
+        Ok(())
+    }
+}
+
+/// The directory that holds `profiles/` and the built index: `HCTK_HOME` if it
+/// is set, otherwise the nearest directory at or above the current one.
+pub fn find_home() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("HCTK_HOME").filter(|v| !v.is_empty()) {
+        return Some(home.into());
+    }
+    let cwd = std::env::current_dir().ok()?;
+    cwd.ancestors()
+        .find(|dir| dir.join("profiles").is_dir())
+        .map(Path::to_owned)
+}
+
+fn invalid(field: &str, reason: &str) -> ProfileError {
+    ProfileError::Invalid {
+        field: field.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
+/// Accepts `1.2.3` only. Ranges and pre-releases are not pins.
+fn exact_version(field: &str, value: &str) -> Result<(), ProfileError> {
+    let mut parts = 0;
+    let numeric = value.split('.').all(|part| {
+        parts += 1;
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+    });
+    if numeric && parts == 3 {
+        Ok(())
+    } else {
+        Err(invalid(field, "expected an exact version such as `0.7.2`"))
+    }
+}
+
+/// Checks the shape of a hash. The conductor client verifies the checksum.
+fn holo_hash_text(field: &str, value: &str, prefix: &str) -> Result<(), ProfileError> {
+    let shape_ok = value.len() == 53
+        && value.starts_with(prefix)
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if shape_ok {
+        Ok(())
+    } else {
+        Err(invalid(
+            field,
+            &format!("expected `{prefix}` followed by 48 characters"),
+        ))
+    }
+}
+
+fn positive_decimal(field: &str, value: &str) -> Result<(), ProfileError> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let well_formed = match value.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(value),
+    };
+    if well_formed && value.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
+        Ok(())
+    } else {
+        Err(invalid(
+            field,
+            "expected a decimal string above zero, such as \"50\"",
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = include_str!("../../../profiles/unyt-1.0.toml");
+    const CANDIDATE: &str = include_str!("../../../profiles/holochain-0.7.3.toml");
+    const DNA: &str = "uhC0kA2HVDi-ANZP1D1H6cNSZTmdKwVEXba0Aa6DtW2f0NtknqBNw";
+
+    fn with(environment: &str, link_base: &str, dna: bool) -> Result<Profile, ProfileError> {
+        let dna = if dna {
+            format!("dna_hash = \"{DNA}\"\n")
+        } else {
+            String::new()
+        };
+        Profile::parse(
+            &BASE
+                .replace("\"sandbox\"", &format!("\"{environment}\""))
+                .replace(
+                    "link_base = \"unyt-app-dev://\"",
+                    &format!("{dna}link_base = \"{link_base}\""),
+                ),
+        )
+    }
+
+    #[test]
+    fn shipped_profiles_load_and_share_the_library_line() {
+        let base = Profile::parse(BASE).unwrap();
+        let candidate = Profile::parse(CANDIDATE).unwrap();
+        assert_eq!(base.profile.holochain, "0.7.2");
+        assert_eq!(candidate.profile.holochain, "0.7.3");
+        assert_eq!(base.library.hdk, candidate.library.hdk);
+        assert_eq!(base.library.unyt_app, candidate.library.unyt_app);
+        assert_eq!(base.environment(), Environment::Sandbox);
+    }
+
+    #[test]
+    fn each_environment_accepts_only_its_own_link_base() {
+        for environment in Environment::ALL {
+            for target in Environment::ALL {
+                let result = with(environment.as_str(), target.link_base(), true);
+                if environment == target {
+                    result.unwrap();
+                } else {
+                    assert!(
+                        matches!(result, Err(ProfileError::EnvironmentMismatch { .. })),
+                        "{environment} accepted {}",
+                        target.link_base()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lookalike_link_bases_are_refused() {
+        for base in [
+            "https://link.unyt.co.example.com",
+            "https://link.unyt.dev@link.unyt.co",
+            "http://link.unyt.co",
+            "https://link.unyt.co/x",
+            "HTTPS://LINK.UNYT.CO",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    with("live", base, true),
+                    Err(ProfileError::EnvironmentMismatch { .. })
+                ),
+                "accepted {base:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_network_needs_a_dna_hash() {
+        assert!(matches!(
+            with("rehearsal", "https://link.unyt.dev", false),
+            Err(ProfileError::Invalid { field, .. }) if field == "unyt.dna_hash"
+        ));
+    }
+
+    #[test]
+    fn live_drafts_need_an_explicit_setting() {
+        let silent = BASE.replace("allow_drafts = true", "");
+        assert!(Profile::parse(&silent).unwrap().drafts_allowed());
+        let live = silent.replace("\"sandbox\"", "\"live\"").replace(
+            "link_base = \"unyt-app-dev://\"",
+            &format!("dna_hash = \"{DNA}\"\nlink_base = \"https://link.unyt.co\""),
+        );
+        assert!(!Profile::parse(&live).unwrap().drafts_allowed());
+    }
+
+    #[test]
+    fn bad_values_are_refused() {
+        for (from, to) in [
+            ("holochain = \"0.7.2\"", "holochain = \"^0.7\""),
+            ("hc = \"0.7.2\"", "hc = \"0.7.2-rc.1\""),
+            ("\"sandbox\"", "\"staging\""),
+            ("[limits]", "[limits]\nunknown = 1"),
+            ("[limits]", "[limits]\npayees = [\"uhCAkshort\"]"),
+            ("[limits]", "[limits]\nmax_per_draft = { HF = \"0.0\" }"),
+            ("[limits]", "[limits]\nmax_per_draft = { HF = \"1e3\" }"),
+            ("name = \"unyt-1.0\"", "name = \"../x\""),
+            ("5df508cf45b305ff94bf37577b9fc22d78cdf913", "5df508cf"),
+        ] {
+            assert!(BASE.contains(from), "test is stale: {from}");
+            assert!(
+                Profile::parse(&BASE.replacen(from, to, 1)).is_err(),
+                "accepted {to}"
+            );
+        }
+    }
+}

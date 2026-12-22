@@ -1,0 +1,98 @@
+//! The `hctk` command line.
+
+use clap::{value_parser, Arg, Command};
+use hctk_cli_host::{add_commands, failure, run, Outcome};
+use hctk_docs_index::IndexHandle;
+use hctk_ops::{Ctx, Registry, ToolError};
+use hctk_profile::{Profile, DEFAULT_PROFILE};
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+fn command() -> Command {
+    Command::new("hctk")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("Holochain and Unyt toolkit")
+        .after_help(
+            "Exit codes: 0 success, 1 internal failure, 2 invalid input or unknown symbol, \
+             3 version mismatch, 4 conductor unavailable, 5 timeout, 6 refused, 7 approval \
+             needed, 8 outcome unknown, 9 zome or decoding error.",
+        )
+        .arg(
+            Arg::new("profile")
+                .long("profile")
+                .global(true)
+                .env("HCTK_PROFILE")
+                .default_value(DEFAULT_PROFILE)
+                .value_name("NAME|PATH")
+                .help("Version and environment profile"),
+        )
+        .arg(
+            Arg::new("index")
+                .long("index")
+                .global(true)
+                .env("HCTK_DOCS_INDEX")
+                .value_name("PATH")
+                .value_parser(value_parser!(PathBuf))
+                .help("Documentation index, if not in the hctk checkout"),
+        )
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    let outcome = execute().await;
+    // A closed pipe, as in `hctk ... | head`, is not a failure.
+    let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
+    let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
+    ExitCode::from(outcome.exit_code)
+}
+
+async fn execute() -> Outcome {
+    // Known before parsing, so that a usage error can also be JSON.
+    let json = std::env::args_os().any(|arg| arg == "--json");
+
+    // Operations need the index path only when they run, but the commands are
+    // generated from them, so read that one flag after parsing a first time.
+    let mut registry = match operations(None) {
+        Ok(registry) => registry,
+        Err(error) => return failure(&error, json),
+    };
+    let matches = match add_commands(command(), &registry).try_get_matches() {
+        Ok(matches) => matches,
+        Err(error) if json && error.use_stderr() => {
+            let text = error.render().to_string();
+            let message = text.lines().next().unwrap_or_default();
+            let message = message.trim_start_matches("error: ");
+            return failure(&ToolError::invalid_input(message), true);
+        }
+        Err(error) => {
+            let _ = error.print();
+            return Outcome {
+                stdout: String::new(),
+                stderr: String::new(),
+                exit_code: error.exit_code() as u8,
+            };
+        }
+    };
+    if let Some(index) = matches.get_one::<PathBuf>("index") {
+        registry = match operations(Some(index.clone())) {
+            Ok(registry) => registry,
+            Err(error) => return failure(&error, json),
+        };
+    }
+    let name = matches
+        .get_one::<String>("profile")
+        .map_or(DEFAULT_PROFILE, String::as_str);
+    match Profile::resolve(name) {
+        Ok(profile) => run(&registry, &Ctx::new(profile), &matches).await,
+        Err(error) => failure(&error.into(), json),
+    }
+}
+
+fn operations(index: Option<PathBuf>) -> Result<Registry, ToolError> {
+    let mut registry = Registry::new();
+    hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index)))?;
+    hctk_compat::register(&mut registry)?;
+    Ok(registry)
+}

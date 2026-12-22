@@ -1,5 +1,6 @@
 target/
 /.sandbox
+/.hctk
 *.dna
 *.happ
 .hc

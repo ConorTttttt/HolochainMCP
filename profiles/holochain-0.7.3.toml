@@ -1,0 +1,27 @@
+# Candidate: the same library line against the Holochain 0.7.3 conductor
+# (Holonix 818a7677). The library pins follow Unyt, so they do not move here.
+# This becomes the baseline once the tool 2 test passes on it.
+
+[profile]
+name = "holochain-0.7.3"
+environment = "sandbox"            # sandbox | rehearsal | live
+holochain = "0.7.3"
+holochain_client = "0.9.1"
+rave_engine = "0.16.0"
+
+[toolchain]
+hc = "0.7.3"
+lair_keystore = "0.9.0"
+rustc = "1.95.0"
+
+[library]
+hdk = "0.7.1"
+hdi = "0.8.1"
+unyt_app = "5df508cf45b305ff94bf37577b9fc22d78cdf913"
+smart_agreement_library = "b1b5b60cf1f917b8871d283f1832897b77ef3e47"
+
+[unyt]
+link_base = "unyt-app-dev://"
+
+[limits]
+allow_drafts = true
