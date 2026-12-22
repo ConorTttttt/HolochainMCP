@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["zomes/integrity", "zomes/coordinator"]
+
+[workspace.dependencies]
+hdi = "=0.8.3"
+hdk = "=0.7.3"
+serde = { version = "1", features = ["derive"] }

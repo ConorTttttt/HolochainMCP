@@ -1,0 +1,12 @@
+[package]
+name = "scoped-grant-spike"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+holochain_client = "=0.9.1"
+holochain_zome_types = "0.7"
+tokio = { version = "1", features = ["full"] }
+
+[workspace]

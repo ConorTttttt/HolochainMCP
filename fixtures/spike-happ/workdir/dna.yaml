@@ -1,0 +1,14 @@
+manifest_version: "0"
+name: fixture_dna
+integrity:
+  network_seed: ~
+  properties: ~
+  zomes:
+    - name: fixture_integrity
+      path: ../target/wasm32-unknown-unknown/release/fixture_integrity.wasm
+coordinator:
+  zomes:
+    - name: fixture_coordinator
+      path: ../target/wasm32-unknown-unknown/release/fixture_coordinator.wasm
+      dependencies:
+        - name: fixture_integrity
