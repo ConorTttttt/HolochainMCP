@@ -15,8 +15,10 @@ members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "unyt/agreement-kit",
   "unyt/auditor",
   "unyt/ledger",
+  "unyt/payment-draft",
   "unyt/types",
   "xtask",
 ]
@@ -35,8 +37,10 @@ default-members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "unyt/agreement-kit",
   "unyt/auditor",
   "unyt/ledger",
+  "unyt/payment-draft",
   "unyt/types",
   "xtask",
 ]
@@ -103,6 +107,7 @@ yaml_serde = "0.10"
 zeroize = "1"
 
 # This workspace
+hctk-agreement-kit = { path = "unyt/agreement-kit" }
 hctk-approval = { path = "core/approval" }
 hctk-auditor = { path = "unyt/auditor" }
 hctk-cli-host = { path = "interfaces/cli-host" }
@@ -113,6 +118,7 @@ hctk-happ-manifest = { path = "holochain/happ-manifest" }
 hctk-ledger = { path = "unyt/ledger" }
 hctk-mcp-host = { path = "interfaces/mcp-host" }
 hctk-ops = { path = "core/ops" }
+hctk-payment-draft = { path = "unyt/payment-draft" }
 hctk-profile = { path = "core/profile" }
 hctk-runtime = { path = "holochain/runtime" }
 hctk-test-harness = { path = "core/test-harness" }

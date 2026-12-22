@@ -1251,6 +1251,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "clap",
+ "hctk-agreement-kit",
  "hctk-approval",
  "hctk-auditor",
  "hctk-cli-host",
@@ -1260,6 +1261,7 @@ dependencies = [
  "hctk-happ-manifest",
  "hctk-ledger",
  "hctk-ops",
+ "hctk-payment-draft",
  "hctk-profile",
  "hctk-runtime",
  "holochain_client",
@@ -1269,6 +1271,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "hctk-agreement-kit"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-unyt-types",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1429,6 +1445,7 @@ name = "hctk-mcp"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hctk-agreement-kit",
  "hctk-approval",
  "hctk-auditor",
  "hctk-compat",
@@ -1438,6 +1455,7 @@ dependencies = [
  "hctk-ledger",
  "hctk-mcp-host",
  "hctk-ops",
+ "hctk-payment-draft",
  "hctk-profile",
  "hctk-runtime",
  "tokio",
@@ -1465,6 +1483,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "hctk-payment-draft"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-ledger",
+ "hctk-ops",
+ "hctk-profile",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

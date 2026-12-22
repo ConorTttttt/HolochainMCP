@@ -15,12 +15,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-const TOOLS: [&str; 6] = [
+const TOOLS: [&str; 7] = [
     "unyt_audit",
     "unyt_balance",
     "unyt_explain",
     "unyt_history",
     "unyt_lanes",
+    "unyt_payment_draft",
     "unyt_units",
 ];
 /// The shipped profile, so that its grant list is what the tests prove sufficient.
@@ -336,14 +337,17 @@ fn each_tampered_history_is_reported_and_an_untouched_one_is_not() {
 }
 
 #[test]
-fn both_programs_read_a_recording_and_list_only_reads() {
+fn both_programs_read_a_recording_and_list_reads_and_one_draft() {
     let mut programs = Programs::new("--recording", &fixture());
     let tools = programs.mcp.request("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, TOOLS);
+    // Every tool reads, but the draft, which prepares a link and sends nothing.
     for tool in &tools {
-        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        let draft = tool["name"] == "unyt_payment_draft";
+        assert_eq!(tool["annotations"]["readOnlyHint"], !draft, "{tool}");
+        assert_eq!(tool["annotations"]["destructiveHint"], false, "{tool}");
     }
 
     let history = programs.read("history", json!({}));

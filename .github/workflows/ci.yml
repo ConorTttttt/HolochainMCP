@@ -42,7 +42,8 @@ jobs:
       - name: Clippy without the admin and execute features
         run: >-
           cargo clippy --locked -p hctk-approval -p hctk-conductor-client
-          -p hctk-happ-manifest -p hctk-mcp -- -D warnings
+          -p hctk-happ-manifest -p hctk-payment-draft -p hctk-agreement-kit
+          -p hctk-mcp -- -D warnings
       # The index is not committed, and the end-to-end tests read it.
       - name: Build the documentation index
         run: cargo xtask index build

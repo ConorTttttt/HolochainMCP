@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 clap.workspace = true
+hctk-agreement-kit.workspace = true
 # Uses approvals up. `hctk-mcp` must never enable it.
 hctk-approval = { workspace = true, features = ["execute"] }
 hctk-auditor.workspace = true
@@ -23,6 +24,7 @@ hctk-docs-index.workspace = true
 hctk-happ-manifest.workspace = true
 hctk-ledger.workspace = true
 hctk-ops.workspace = true
+hctk-payment-draft.workspace = true
 hctk-profile.workspace = true
 hctk-runtime.workspace = true
 holochain_client.workspace = true

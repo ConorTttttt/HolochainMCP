@@ -146,6 +146,8 @@ impl FileFlag {
 struct Access {
     credentials: Option<PathBuf>,
     recording: Option<PathBuf>,
+    /// The directory of Smart Agreement templates.
+    templates: Option<PathBuf>,
     /// As it was given, for the client configuration that `happ build` writes.
     profile: String,
 }
@@ -154,6 +156,13 @@ impl Access {
     fn given(matches: &ArgMatches) -> Self {
         let profile = matches.get_one::<String>("profile").cloned();
         let profile = profile.unwrap_or_default();
+        if let Some(("agreements", matches)) = matches.subcommand() {
+            return Self {
+                templates: matches.get_one::<PathBuf>("templates").cloned(),
+                profile,
+                ..Self::default()
+            };
+        }
         let Some((group @ ("runtime" | "unyt"), matches)) = matches.subcommand() else {
             return Self {
                 profile,
@@ -164,6 +173,7 @@ impl Access {
         Self {
             credentials: matches.get_one::<PathBuf>("credentials").cloned(),
             recording: (group == "unyt").then(recording).flatten(),
+            templates: None,
             profile,
         }
     }
@@ -174,6 +184,17 @@ fn commands(registry: &Registry) -> Command {
     add_commands(command(), registry)
         .mut_subcommand("runtime", |runtime| runtime.arg(CREDENTIALS.arg()))
         .mut_subcommand("unyt", |unyt| unyt.arg(CREDENTIALS.arg()).arg(recording))
+        .mut_subcommand("agreements", |agreements| {
+            agreements.arg(
+                Arg::new("templates")
+                    .long("templates")
+                    .global(true)
+                    .env("HCTK_TEMPLATES")
+                    .value_name("DIR")
+                    .value_parser(value_parser!(PathBuf))
+                    .help("The directory of templates, one directory each"),
+            )
+        })
         .mut_subcommand("happ", |happ| {
             happ.subcommand(happ_call::command().arg(CREDENTIALS.arg().global(false)))
         })
@@ -190,7 +211,9 @@ fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolEr
     hctk_compat::register(&mut registry)?;
     hctk_runtime::register(&mut registry, session)?;
     hctk_ledger::register(&mut registry, source.clone())?;
-    hctk_auditor::register(&mut registry, source)?;
+    hctk_auditor::register(&mut registry, source.clone())?;
+    hctk_payment_draft::register(&mut registry, source)?;
+    hctk_agreement_kit::register(&mut registry, access.templates)?;
     let terminal = Arc::new(terminal::Terminal);
     hctk_conductor_client::admin::register(&mut registry, terminal.clone())?;
     hctk_happ_manifest::register_files(&mut registry, access.profile)?;

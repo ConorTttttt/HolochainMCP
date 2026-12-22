@@ -17,8 +17,33 @@ const APPROVAL_SECONDS: u32 = 60 * 60;
 const MAX_APPROVAL_SECONDS: u32 = 24 * 60 * 60;
 /// Unyt's coordinator zome.
 const UNYT_ZOME: &str = "transactor";
+/// The only functions of Unyt's zome that a key or tool may call: its reads, as the
+/// shipped profiles grant them. An allowlist, so a function that Unyt adds later is
+/// refused until someone reviews it. Matched by zome name, `transactor`, whatever the
+/// role or hApp.
+pub const UNYT_READS: [&str; 18] = [
+    "get_actionable_transactions",
+    "get_all_lane",
+    "get_all_smart_agreements",
+    "get_chain_standing",
+    "get_code_template",
+    "get_code_templates_by_folder",
+    "get_current_global_definition",
+    "get_global_units_details",
+    "get_history",
+    "get_latest_conversion_sheet",
+    "get_ledger",
+    "get_my_current_applied_credit_limit",
+    "get_parked_spend",
+    "get_smart_agreement",
+    "get_status",
+    "get_transaction",
+    "hdk_get",
+    "whoami",
+];
 /// Its functions that spend, and `sign`, which signs any JSON with the agent's key.
-const UNYT_NEVER: [&str; 5] = [
+/// Refused by [`UNYT_READS`] already; listed for a clearer reason.
+const UNYT_SPENDS: [&str; 5] = [
     "create_commitment",
     "create_parked_spend",
     "create_proposal",
@@ -147,6 +172,17 @@ pub struct Unyt {
     /// local network has a new hash.
     pub dna_hash: Option<String>,
     pub link_base: String,
+    /// DNA hashes of live networks. A sandbox or rehearsal profile that names one, here
+    /// or in a draft, is refused, so a rehearsal can never draft a link to real money.
+    #[serde(default)]
+    pub live_dna_hashes: Vec<String>,
+}
+
+impl Unyt {
+    /// Whether `hash` is a live network that this profile has been told about.
+    pub fn is_live_network(&self, hash: &str) -> bool {
+        self.live_dna_hashes.iter().any(|live| live == hash)
+    }
 }
 
 /// What `hctk grant create` asks the conductor to allow. Nothing else can add a
@@ -309,8 +345,21 @@ impl Profile {
                     found: unyt.link_base.clone(),
                 });
             }
+            for hash in &unyt.live_dna_hashes {
+                holo_hash_text("unyt.live_dna_hashes", hash, "uhC0k")?;
+            }
             match &unyt.dna_hash {
-                Some(hash) => holo_hash_text("unyt.dna_hash", hash, "uhC0k")?,
+                Some(hash) => {
+                    holo_hash_text("unyt.dna_hash", hash, "uhC0k")?;
+                    if environment != Environment::Live && unyt.is_live_network(hash) {
+                        return Err(invalid(
+                            "unyt.dna_hash",
+                            &format!(
+                                "a {environment} profile cannot use the DNA hash of a live network"
+                            ),
+                        ));
+                    }
+                }
                 None if environment != Environment::Sandbox => {
                     return Err(invalid(
                         "unyt.dna_hash",
@@ -370,10 +419,19 @@ pub fn forbidden(zome: &str, function: &str, write: bool) -> Option<&'static str
     if zome != UNYT_ZOME {
         return None;
     }
-    if UNYT_NEVER.contains(&function) {
+    if UNYT_SPENDS.contains(&function) {
         return Some("it can spend or sign for the agent, which only the Unyt app may do");
     }
-    write.then_some("nothing here may write to Unyt. Use the Unyt app")
+    if write {
+        return Some("nothing here may write to Unyt. Use the Unyt app");
+    }
+    if !UNYT_READS.contains(&function) {
+        return Some(
+            "it is not one of the reviewed reads of Unyt's `transactor` zome, and anything \
+             else may change the chain. Use the Unyt app",
+        );
+    }
+    None
 }
 
 fn check_functions(
@@ -504,6 +562,72 @@ mod tests {
     }
 
     #[test]
+    fn every_reviewed_unyt_read_loads_and_nothing_else_does() {
+        let with = |function: &str| {
+            let reads = format!("[grant.functions]\ntransactor = [\"{function}\"]\n\n[limits]");
+            let start = BASE.find("[grant.functions]").unwrap();
+            let end = BASE.find("[limits]").unwrap();
+            format!(
+                "{}{reads}{}",
+                &BASE[..start],
+                &BASE[end + "[limits]".len()..]
+            )
+        };
+        for read in UNYT_READS {
+            Profile::parse(&with(read)).unwrap_or_else(|e| panic!("{read}: {e}"));
+        }
+        // Each of these changes the chain, and the old denylist let them pass as reads.
+        for write in [
+            "create_accept",
+            "create_commit_to_proposal",
+            "accept_paying_parked_invoice",
+            "create_parked_link",
+            "close_agent_chain",
+            "create_reject",
+            "a_function_unyt_adds_next_year",
+        ] {
+            let error = Profile::parse(&with(write)).unwrap_err().to_string();
+            assert!(
+                error.contains("not one of the reviewed reads"),
+                "{write}: {error}"
+            );
+        }
+        // The shipped grants are exactly the allowlist.
+        let shipped = &Profile::parse(BASE).unwrap().grant.unwrap().functions["transactor"];
+        let mut sorted = shipped.clone();
+        sorted.sort();
+        assert_eq!(sorted, UNYT_READS);
+        // Another zome is the profile's own business.
+        assert!(forbidden("notes", "create_accept", false).is_none());
+    }
+
+    #[test]
+    fn a_rehearsal_profile_refuses_the_hash_of_a_live_network() {
+        let text = |environment: &str, live: &str| {
+            BASE.replace("\"sandbox\"", &format!("\"{environment}\""))
+                .replace(
+                    "link_base = \"unyt-app-dev://\"",
+                    &format!(
+                        "dna_hash = \"{DNA}\"\nlink_base = \"{}\"\nlive_dna_hashes = [{live}]",
+                        match environment {
+                            "live" => "https://link.unyt.co",
+                            _ => "https://link.unyt.dev",
+                        }
+                    ),
+                )
+        };
+        let live = format!("\"{DNA}\"");
+        let error = Profile::parse(&text("rehearsal", &live))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("live network"), "{error}");
+        // The list is for refusing, so the live profile itself may name its own network.
+        Profile::parse(&text("live", &live)).unwrap();
+        Profile::parse(&text("rehearsal", "")).unwrap();
+        assert!(Profile::parse(&text("rehearsal", "\"uhC0kshort\"")).is_err());
+    }
+
+    #[test]
     fn shipped_profiles_load_and_share_the_library_line() {
         let base = Profile::parse(BASE).unwrap();
         let candidate = Profile::parse(CANDIDATE).unwrap();
@@ -609,7 +733,7 @@ mod tests {
             let error = grant(writes).unwrap_err().to_string();
             assert!(error.contains(reason), "{writes}: {error}");
         }
-        for never in UNYT_NEVER {
+        for never in UNYT_SPENDS {
             let text = BASE.replacen("\"whoami\"", &format!("\"{never}\""), 1);
             assert!(Profile::parse(&text).is_err(), "{never} passed as a read");
         }

@@ -155,7 +155,8 @@ impl Operation for GrantCreate {
         const META: &OpMeta = &OpMeta::new(
             "grant.create",
             "Create a key that can call only the profile's read functions. Writes one grant to \
-             the agent's source chain. Run it once per app, not after each restart.",
+             the agent's source chain. Run it once per app, not after each restart. In a zome named \
+             `transactor`, Unyt's, only its 18 reviewed reads are allowed, whatever the hApp.",
             Effect::Write,
             OPERATION,
         );
@@ -285,7 +286,7 @@ impl Operation for GrantCreateWrite {
             "grant.create_write",
             "Create a second key, sealed with a passphrase, that can call only the profile's \
              write functions. `hctk approve` uses it. Writes one grant to the agent's source \
-             chain. Refused on a live profile.",
+             chain. Refused on a live profile, and for any function of a zome named `transactor`.",
             Effect::Write,
             ATTENDED,
         );

@@ -197,6 +197,12 @@ fn each_broken_rule_is_reported() {
             "    zome: transactor\n    function: execute_rave",
             "spend or sign",
         ),
+        // Declared as a read, but it changes the chain: only reviewed reads pass.
+        (
+            "    zome: notes\n    function: get_note",
+            "    zome: transactor\n    function: create_parked_link",
+            "reviewed reads",
+        ),
     ] {
         let text = notes();
         assert!(text.contains(from), "the test is stale: {from}");
