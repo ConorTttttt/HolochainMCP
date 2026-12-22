@@ -1,0 +1,24 @@
+[package]
+name = "hctk-ledger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Unyt balances, units, lanes and history, read only"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+# Never with the admin feature: `hctk-mcp` links this crate.
+hctk-conductor-client.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+hctk-unyt-types.workspace = true
+holo_hash.workspace = true
+holochain_zome_types.workspace = true
+schemars.workspace = true
+# `rc` is for the shared definitions in a recording.
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true

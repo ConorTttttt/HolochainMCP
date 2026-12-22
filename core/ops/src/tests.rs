@@ -181,3 +181,46 @@ fn output_schema_keeps_references_resolvable() {
     );
     assert!(schema["$defs"]["Inner"].is_object());
 }
+
+/// A live profile, with a line for its `[limits]`.
+fn live(limits: &str) -> Ctx {
+    let profile = include_str!("../../../profiles/unyt-1.0.toml")
+        .replace("environment = \"sandbox\"", "environment = \"live\"")
+        .replace(
+            "link_base = \"unyt-app-dev://\"",
+            "link_base = \"https://link.unyt.co\"\n\
+             dna_hash = \"uhC0kr6XKA6Fbz3h7ACj09E6I7QVkXXFXb0j1JQ2Ysak4D6FRsLAZ\"",
+        )
+        .replace("allow_drafts = true", limits);
+    Ctx::new(Profile::parse(&profile).expect("a live profile"))
+}
+
+#[tokio::test]
+async fn a_live_profile_refuses_drafts_unless_it_allows_them() {
+    let registry = registry(vec![
+        probe("a.local", Effect::ReadLocal, 0),
+        probe("a.network", Effect::ReadNetwork, 0),
+        probe("a.draft", Effect::Draft, 0),
+    ])
+    .for_mcp()
+    .expect("no writes");
+    let input = || json!({ "n": 1 });
+
+    for limits in ["", "allow_drafts = false"] {
+        let error = registry
+            .call(&live(limits), "a.draft", input())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::PolicyDenied);
+        assert_eq!(error.context["environment"], "live");
+    }
+    let allowed = live("allow_drafts = true");
+    for (cx, name) in [
+        (&allowed, "a.draft"),
+        (&live(""), "a.local"),
+        (&live(""), "a.network"),
+        (&cx(), "a.draft"),
+    ] {
+        registry.call(cx, name, input()).await.expect(name);
+    }
+}

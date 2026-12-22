@@ -206,6 +206,8 @@ Every test below runs from a clean checkout through both `hctk` and an MCP clien
 - The explanation names both parties, units, amounts, the fee, the lane and the current state.
 - Three tampered history fixtures (wrong fee, broken balance sequence, unknown unit) are each reported. An untouched fixture reports nothing.
 
+The fixtures are recorded accounts. Both programs read one with `--recording <PATH>`, which is a launch flag and not a tool input, works only on a sandbox profile, and marks every result `source: recording`. What the audit cannot check, such as the opening balance of a migrated account, it lists in `not_checked`.
+
 **Tool 4: `hApp-to-MCP` generator**
 
 - One manifest for the fixture hApp and one for an unrelated hApp each produce a working server without Rust changes.
@@ -437,7 +439,7 @@ max_per_draft = { HF = "50" }      # exact strings
 
 - One server process loads one profile at launch. No tool can switch or list profiles.
 - `live` accepts only `link.unyt.co`, `rehearsal` only `link.unyt.dev`, and `sandbox` only the `unyt-app-dev://` scheme. A mismatch stops start-up.
-- Each environment has its own credentials directory, audit log and tool prefix, such as `unyt_live` and `unyt_rehearsal`.
+- Each environment has its own credentials directory, audit log and server name, such as `hctk-unyt-live` and `hctk-unyt-rehearsal`. Tool names stay the same in each, so a client that connects to two must keep them apart by server.
 - Every result repeats its `environment`, so a transcript cannot confuse the two.
 
 ### Unyt read functions to grant
@@ -562,7 +564,8 @@ unyt_cli --admin-port <PORT> --app-port <PORT> --app-id <APP_ID> \
 
 - [ ] Two agents run and can see each other
 - [ ] `unyt_cli` reads the ledger. The signing flag writes a grant to the chain, so never use it on a live agent
-- [ ] Record what it takes to give the network a global definition. A fresh development network has no units or agreements
+- [ ] Record what it takes to give the network a global definition. A fresh development network has no units or agreements. `tests/e2e/src/unyt.rs` does it from nothing
+- [ ] Give the two agents a conductor each. Unyt reads the other agent’s activity from the network, and Holochain never answers that from the same conductor, so a payment between two agents on one stays “waiting” for ever
 - [ ] Note the `*.unyt.dev` services are shared TestNet infrastructure. Unyt asks people not to point load tests or bots at them
 
 ### E. Smart Agreement engine

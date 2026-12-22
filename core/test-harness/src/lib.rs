@@ -6,4 +6,4 @@ mod fixture;
 mod sandbox;
 
 pub use fixture::{fixture_dir, fixture_happ};
-pub use sandbox::{Sandbox, APP_ID, ROLE};
+pub use sandbox::{LocalNetwork, Sandbox, APP_ID, ROLE};

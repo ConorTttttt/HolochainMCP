@@ -1,10 +1,10 @@
-//! One sandbox conductor, from start to certain death.
+//! One sandbox conductor, from start to certain death, and a network to join two.
 
 use crate::fixture_happ;
 use anyhow::{bail, ensure, Context, Result};
 use hctk_conductor_client::admin::AdminClient;
 use std::fs::File;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -16,6 +16,9 @@ pub const APP_ID: &str = "fixture";
 /// Its only role.
 pub const ROLE: &str = "fixture";
 
+/// Where an empty sandbox keeps its conductor, inside its own directory.
+const CONDUCTOR: &str = "conductor";
+
 const START_DEADLINE: Duration = Duration::from_secs(90);
 const STOP_DEADLINE: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_millis(100);
@@ -24,7 +27,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// servers, even with its in-memory network.
 const NO_NETWORK: &str = "http://127.0.0.1:9";
 
-/// Runs `hc` in the background, and kills the whole process group once standard
+/// Runs a program in the background, and kills the whole process group once standard
 /// input closes. That happens on drop, and also if the test is itself killed.
 /// Killing `hc` alone would leave its `holochain` child running.
 const SUPERVISOR: &str = r#"
@@ -43,6 +46,8 @@ pub struct Sandbox {
     admin_port: u16,
     app_port: u16,
     supervisor: Option<Child>,
+    /// Whether the fixture app is in it, and so has to be ready too.
+    fixture: bool,
     // Last, so that the conductor has stopped before its files go.
     dir: TempDir,
 }
@@ -51,16 +56,8 @@ impl Sandbox {
     /// Creates a sandbox and waits until its app is ready.
     pub async fn start() -> Result<Self> {
         let happ = fixture_happ()?;
-        let dir = tempfile::Builder::new().prefix("hctk-sandbox-").tempdir()?;
-        // In-process Lair wants a passphrase. This one protects nothing.
-        std::fs::write(dir.path().join("passphrase"), "sandbox-only\n")?;
-        let (admin_port, app_port) = free_ports()?;
-        let mut sandbox = Self {
-            admin_port,
-            app_port,
-            supervisor: None,
-            dir,
-        };
+        let mut sandbox = Self::prepare(true)?;
+        let app_port = sandbox.app_port;
         let root = sandbox.dir.path().to_owned();
         sandbox.spawn(|command| {
             command
@@ -73,6 +70,44 @@ impl Sandbox {
         })?;
         sandbox.ready().await?;
         Ok(sandbox)
+    }
+
+    /// Creates a sandbox with no apps, on a local network with others. The caller
+    /// installs them, and opens [`Sandbox::app_port`], through the admin interface.
+    pub async fn start_empty(network: &LocalNetwork) -> Result<Self> {
+        let mut sandbox = Self::prepare(false)?;
+        let output = Command::new("hc")
+            .args(["sandbox", "--piped", "create", "--in-process-lair"])
+            .args(["--directories", CONDUCTOR])
+            .arg("--root")
+            .arg(sandbox.dir.path())
+            .args(["network", "-b", network.url(), "quic", network.url()])
+            .current_dir(sandbox.dir.path())
+            .stdin(File::open(sandbox.dir.path().join("passphrase"))?)
+            .output()
+            .context("cannot run hc; use `nix develop`")?;
+        ensure!(
+            output.status.success(),
+            "`hc sandbox create` failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        hurry(sandbox.dir.path())?;
+        sandbox.resume().await?;
+        Ok(sandbox)
+    }
+
+    fn prepare(fixture: bool) -> Result<Self> {
+        let dir = tempfile::Builder::new().prefix("hctk-sandbox-").tempdir()?;
+        // In-process Lair wants a passphrase. This one protects nothing.
+        std::fs::write(dir.path().join("passphrase"), "sandbox-only\n")?;
+        let (admin_port, app_port) = free_ports()?;
+        Ok(Self {
+            admin_port,
+            app_port,
+            supervisor: None,
+            fixture,
+            dir,
+        })
     }
 
     /// Stops the conductor and starts the same one again, on the same ports.
@@ -126,26 +161,18 @@ impl Sandbox {
     fn spawn(&mut self, arguments: impl FnOnce(&mut Command)) -> Result<()> {
         let _ = std::fs::remove_file(self.dir.path().join("exited"));
         File::create(self.dir.path().join("conductor.log"))?;
-        let mut command = Command::new("sh");
-        command
-            .args(["-c", SUPERVISOR, "sh", "hc", "sandbox", "--piped"])
-            .arg(format!("-f={}", self.admin_port));
-        arguments(&mut command);
-        let supervisor = command
-            // `hc sandbox` keeps its list of sandboxes in the current directory.
-            .current_dir(self.dir.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            // Its own group, so that killing the group cannot reach the test.
-            .process_group(0)
-            .spawn()
-            .context("cannot run sh")?;
+        // `hc sandbox` keeps its list of sandboxes in the current directory.
+        let supervisor = supervise(self.dir.path(), |command| {
+            command
+                .args(["hc", "sandbox", "--piped"])
+                .arg(format!("-f={}", self.admin_port));
+            arguments(command);
+        })?;
         self.supervisor = Some(supervisor);
         Ok(())
     }
 
-    /// Waits until the app is enabled and its port is open.
+    /// Waits until the conductor answers and the fixture app, if any, can be used.
     async fn ready(&self) -> Result<()> {
         let deadline = Instant::now() + START_DEADLINE;
         loop {
@@ -172,6 +199,9 @@ impl Sandbox {
 
     async fn probe(&self) -> Result<bool> {
         let admin = AdminClient::connect(self.admin_port, Duration::from_secs(5)).await?;
+        if !self.fixture {
+            return Ok(true);
+        }
         admin.cell(APP_ID, ROLE).await?;
         // `hc sandbox generate` runs the conductor once to install the app, and
         // again to use it. Only the second run has the app port.
@@ -187,6 +217,99 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         if let Err(error) = self.stop() {
             eprintln!("the sandbox did not stop cleanly: {error}");
+        }
+    }
+}
+
+/// Makes a new conductor look for its peers, and compare data with them, every second
+/// or so. The defaults suit a large network, and take minutes.
+fn hurry(root: &Path) -> Result<()> {
+    const SECTION: &str = "\n  advanced:\n";
+    const TIMERS: &str = "    coreBootstrap: { backoffMinMs: 500, backoffMaxMs: 1000 }
+    k2Gossip: { initialInitiateIntervalMs: 500, initiateIntervalMs: 1000, \
+         initiateJitterMs: 100, minInitiateIntervalMs: 500 }
+";
+    let path = root.join(CONDUCTOR).join("conductor-config.yaml");
+    let config = std::fs::read_to_string(&path).context("no conductor configuration")?;
+    ensure!(
+        config.matches(SECTION).count() == 1,
+        "cannot tune the network in {config}"
+    );
+    std::fs::write(
+        &path,
+        config.replace(SECTION, &format!("{SECTION}{TIMERS}")),
+    )?;
+    Ok(())
+}
+
+/// Runs a program in `dir` under [`SUPERVISOR`]. `arguments` adds its name first.
+fn supervise(dir: &Path, arguments: impl FnOnce(&mut Command)) -> Result<Child> {
+    let mut command = Command::new("sh");
+    command.args(["-c", SUPERVISOR, "sh"]);
+    arguments(&mut command);
+    command
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Its own group, so that killing the group cannot reach the test.
+        .process_group(0)
+        .spawn()
+        .context("cannot run sh")
+}
+
+/// A bootstrap and relay server on this machine, so that sandboxes can find each
+/// other and nobody else. It stops when this is dropped.
+///
+/// Agents who read each other's chains need a conductor each: Holochain asks the
+/// network for another agent's activity, and never answers that from the same one.
+#[derive(Debug)]
+pub struct LocalNetwork {
+    url: String,
+    supervisor: Child,
+    // Last, so that the server has stopped before its files go.
+    dir: TempDir,
+}
+
+impl LocalNetwork {
+    pub async fn start() -> Result<Self> {
+        let dir = tempfile::Builder::new().prefix("hctk-network-").tempdir()?;
+        // The supervisor feeds every program this file.
+        File::create(dir.path().join("passphrase"))?;
+        let (port, _) = free_ports()?;
+        let address = format!("127.0.0.1:{port}");
+        let supervisor = supervise(dir.path(), |command| {
+            command.args(["kitsune2-bootstrap-srv", "--listen", &address]);
+        })?;
+        let network = Self {
+            url: format!("http://{address}"),
+            supervisor,
+            dir,
+        };
+        let deadline = Instant::now() + START_DEADLINE;
+        while TcpStream::connect(&address).is_err() {
+            let ended = network.dir.path().join("exited").exists();
+            ensure!(
+                !ended && Instant::now() < deadline,
+                "no local bootstrap server; are you in `nix develop`?\n{}",
+                std::fs::read_to_string(network.dir.path().join("conductor.log"))
+                    .unwrap_or_default()
+            );
+            tokio::time::sleep(POLL).await;
+        }
+        Ok(network)
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+impl Drop for LocalNetwork {
+    fn drop(&mut self) {
+        drop(self.supervisor.stdin.take());
+        if let Err(error) = self.supervisor.wait() {
+            eprintln!("the local network did not stop cleanly: {error}");
         }
     }
 }

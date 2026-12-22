@@ -57,7 +57,14 @@ impl Registry {
         let OpMeta {
             effect, timeout, ..
         } = *op.meta();
-        let result = match tokio::time::timeout(timeout, op.call(cx, input)).await {
+        let refused = refusal(cx, name, effect);
+        let run = async {
+            match refused {
+                Some(error) => Err(error),
+                None => op.call(cx, input).await,
+            }
+        };
+        let result = match tokio::time::timeout(timeout, run).await {
             Ok(result) => result,
             // A write may have landed. Only reading the chain can tell.
             Err(_) if effect == Effect::Write => Err(ToolError::new(
@@ -139,6 +146,19 @@ impl std::ops::Deref for McpRegistry {
     fn deref(&self) -> &Registry {
         &self.0
     }
+}
+
+/// Why the profile does not let an operation run. An interface cannot get past this,
+/// because [`Registry::call`] is the only call path.
+fn refusal(cx: &Ctx, name: &str, effect: Effect) -> Option<ToolError> {
+    if effect != Effect::Draft || cx.profile.drafts_allowed() {
+        return None;
+    }
+    let error = ToolError::new(
+        ErrorCode::PolicyDenied,
+        format!("{name} prepares a draft, which this profile does not allow"),
+    );
+    Some(error.with_hint("A live profile allows drafts only with `allow_drafts = true`."))
 }
 
 fn valid_name(name: &str) -> bool {

@@ -11,10 +11,12 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true, features = ["derive"] }
+hctk-auditor.workspace = true
 hctk-compat.workspace = true
 # Never with the admin feature; `cargo xtask check-pins` refuses it.
 hctk-conductor-client.workspace = true
 hctk-docs-index.workspace = true
+hctk-ledger.workspace = true
 hctk-mcp-host.workspace = true
 hctk-ops.workspace = true
 hctk-profile.workspace = true

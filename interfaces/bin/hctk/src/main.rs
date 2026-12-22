@@ -1,9 +1,10 @@
 //! The `hctk` command line.
 
-use clap::{value_parser, Arg, Command};
+use clap::{value_parser, Arg, ArgMatches, Command};
 use hctk_cli_host::{add_commands, failure, run, Outcome};
 use hctk_conductor_client::Session;
 use hctk_docs_index::IndexHandle;
+use hctk_ledger::Source;
 use hctk_ops::{Ctx, Registry, ToolError};
 use hctk_profile::{Profile, DEFAULT_PROFILE};
 use std::io::Write;
@@ -56,7 +57,7 @@ async fn execute() -> Outcome {
     // Operations need the index path only when they run, but the commands are
     // generated from them, so read that flag after parsing a first time. The same
     // goes for the credentials.
-    let mut registry = match operations(None, None) {
+    let mut registry = match operations(None, Access::default()) {
         Ok(registry) => registry,
         Err(error) => return failure(&error, json),
     };
@@ -78,11 +79,9 @@ async fn execute() -> Outcome {
         }
     };
     let index = matches.get_one::<PathBuf>("index");
-    let credentials = matches
-        .subcommand_matches("runtime")
-        .and_then(|runtime| runtime.get_one::<PathBuf>("credentials"));
-    if index.is_some() || credentials.is_some() {
-        registry = match operations(index.cloned(), credentials.cloned()) {
+    let access = Access::given(&matches);
+    if index.is_some() || access != Access::default() {
+        registry = match operations(index.cloned(), access) {
             Ok(registry) => registry,
             Err(error) => return failure(&error, json),
         };
@@ -96,26 +95,62 @@ async fn execute() -> Outcome {
     }
 }
 
-/// The generated commands. The credentials file is chosen by whoever starts the
-/// program and never by a caller, so it is a flag here and not an operation's input.
-fn commands(registry: &Registry) -> Command {
-    add_commands(command(), registry).mut_subcommand("runtime", |runtime| {
-        runtime.arg(
-            Arg::new("credentials")
-                .long("credentials")
-                .global(true)
-                .value_name("PATH")
-                .value_parser(value_parser!(PathBuf))
-                .help("The credentials file, if not in the default place"),
-        )
-    })
+/// The files that `runtime` and `unyt` read. Whoever starts the program chooses them,
+/// and never a caller, so they are flags here and not an operation's input.
+#[derive(Default, PartialEq, Eq)]
+struct Access {
+    credentials: Option<PathBuf>,
+    recording: Option<PathBuf>,
 }
 
-fn operations(index: Option<PathBuf>, credentials: Option<PathBuf>) -> Result<Registry, ToolError> {
+impl Access {
+    fn given(matches: &ArgMatches) -> Self {
+        let Some((group @ ("runtime" | "unyt"), matches)) = matches.subcommand() else {
+            return Self::default();
+        };
+        let recording = || matches.get_one::<PathBuf>("recording").cloned();
+        Self {
+            credentials: matches.get_one::<PathBuf>("credentials").cloned(),
+            recording: (group == "unyt").then(recording).flatten(),
+        }
+    }
+}
+
+fn commands(registry: &Registry) -> Command {
+    let file = |name: &'static str, help: &'static str| {
+        Arg::new(name)
+            .long(name)
+            .global(true)
+            .value_name("PATH")
+            .value_parser(value_parser!(PathBuf))
+            .help(help)
+    };
+    let credentials = file(
+        "credentials",
+        "The credentials file, if not in the default place",
+    );
+    let recording = file(
+        "recording",
+        "Read a recorded account and not a conductor. Sandbox profiles only",
+    )
+    .conflicts_with("credentials");
+    add_commands(command(), registry)
+        .mut_subcommand("runtime", |runtime| runtime.arg(credentials.clone()))
+        .mut_subcommand("unyt", |unyt| unyt.arg(credentials).arg(recording))
+}
+
+fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolError> {
+    let session = Arc::new(Session::new(access.credentials));
+    let source = match &access.recording {
+        Some(path) => Source::recording(path)?,
+        None => Source::Conductor(session.clone()),
+    };
     let mut registry = Registry::new();
     hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index)))?;
     hctk_compat::register(&mut registry)?;
-    hctk_runtime::register(&mut registry, Arc::new(Session::new(credentials)))?;
+    hctk_runtime::register(&mut registry, session)?;
+    hctk_ledger::register(&mut registry, source.clone())?;
+    hctk_auditor::register(&mut registry, source)?;
     hctk_conductor_client::admin::register(&mut registry)?;
     Ok(registry)
 }

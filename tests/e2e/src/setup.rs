@@ -81,17 +81,20 @@ impl Setup {
         self.assert_hides_secrets(&output.stderr);
     }
 
-    /// Looks for each secret as the file has it and as Rust prints bytes, which is
-    /// how the conductor's own error text would show it.
     pub fn assert_hides_secrets(&self, text: &str) {
-        let stored = self.stored();
-        for field in ["signing_key", "cap_secret", "app_token"] {
-            let secret = stored[field].as_str().unwrap();
-            assert!(!text.contains(secret), "{field} in the output");
-            let bytes = BASE64_STANDARD.decode(secret).unwrap();
-            let printed = format!("{:?}", &bytes[..8]);
-            let printed = printed.trim_matches(['[', ']']);
-            assert!(!text.contains(printed), "{field} in the output, as bytes");
-        }
+        assert_hides_secrets(&self.stored(), text);
+    }
+}
+
+/// Looks for each secret as the credentials file has it and as Rust prints bytes,
+/// which is how the conductor's own error text would show it.
+pub fn assert_hides_secrets(stored: &Value, text: &str) {
+    for field in ["signing_key", "cap_secret", "app_token"] {
+        let secret = stored[field].as_str().unwrap();
+        assert!(!text.contains(secret), "{field} in the output");
+        let bytes = BASE64_STANDARD.decode(secret).unwrap();
+        let printed = format!("{:?}", &bytes[..8]);
+        let printed = printed.trim_matches(['[', ']']);
+        assert!(!text.contains(printed), "{field} in the output, as bytes");
     }
 }

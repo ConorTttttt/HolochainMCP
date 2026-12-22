@@ -1,8 +1,12 @@
 //! Drives the built `hctk` and `hctk-mcp` programs as a user and a client would.
 
 mod setup;
+mod unyt;
 
-pub use setup::{Setup, TIMEOUT, ZOME};
+pub use setup::{assert_hides_secrets, Setup, TIMEOUT, ZOME};
+pub use unyt::{
+    until, unyt_file, Exchange, UnytAgent, UnytNetwork, LANE, SERVICE_UNIT, UNYT_ROLE, UNYT_ZOME,
+};
 
 use serde_json::{json, Value};
 use std::fs::File;

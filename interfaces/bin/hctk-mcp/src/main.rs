@@ -3,6 +3,7 @@
 use clap::{Args, Parser, Subcommand};
 use hctk_conductor_client::Session;
 use hctk_docs_index::IndexHandle;
+use hctk_ledger::Source;
 use hctk_mcp_host::serve_stdio;
 use hctk_ops::{Ctx, McpRegistry, Registry, ToolError};
 use hctk_profile::{Profile, DEFAULT_PROFILE};
@@ -37,6 +38,8 @@ enum Server {
     Docs(DocsArgs),
     /// Read-only inspection of one app in a running conductor
     Runtime(RuntimeArgs),
+    /// One agent's Unyt balance and history, checked and explained. Read only
+    Unyt(UnytArgs),
 }
 
 #[derive(Args)]
@@ -60,6 +63,15 @@ struct RuntimeArgs {
     credentials: Option<PathBuf>,
 }
 
+#[derive(Args)]
+struct UnytArgs {
+    #[command(flatten)]
+    runtime: RuntimeArgs,
+    /// Read a recorded account and not a conductor. Sandbox profiles only
+    #[arg(long, value_name = "PATH", conflicts_with = "credentials")]
+    recording: Option<PathBuf>,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let Command::Serve { server } = Cli::parse().command;
@@ -73,6 +85,7 @@ async fn main() -> ExitCode {
     let (group, ready) = match server {
         Server::Docs(args) => ("docs", docs(args)),
         Server::Runtime(args) => ("runtime", runtime(args)),
+        Server::Unyt(args) => ("unyt", unyt(args)),
     };
     let (registry, cx) = match ready {
         Ok(ready) => ready,
@@ -114,5 +127,19 @@ fn runtime(args: RuntimeArgs) -> Result<(McpRegistry, Ctx), ToolError> {
     session.credentials(&cx)?;
     let mut registry = Registry::new();
     hctk_runtime::register(&mut registry, session)?;
+    Ok((registry.for_mcp()?, cx))
+}
+
+/// Checks the credentials or the recording now, as [`runtime`] does.
+fn unyt(args: UnytArgs) -> Result<(McpRegistry, Ctx), ToolError> {
+    let cx = Ctx::new(Profile::resolve(&args.runtime.profile)?);
+    let source = match &args.recording {
+        Some(path) => Source::recording(path)?,
+        None => Source::Conductor(Arc::new(Session::new(args.runtime.credentials))),
+    };
+    source.check(&cx)?;
+    let mut registry = Registry::new();
+    hctk_ledger::register(&mut registry, source.clone())?;
+    hctk_auditor::register(&mut registry, source)?;
     Ok((registry.for_mcp()?, cx))
 }

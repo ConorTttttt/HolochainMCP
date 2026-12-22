@@ -1250,14 +1250,29 @@ name = "hctk"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hctk-auditor",
  "hctk-cli-host",
  "hctk-compat",
  "hctk-conductor-client",
  "hctk-docs-index",
+ "hctk-ledger",
  "hctk-ops",
  "hctk-profile",
  "hctk-runtime",
  "tokio",
+]
+
+[[package]]
+name = "hctk-auditor"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-ledger",
+ "hctk-ops",
+ "holo_hash",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1328,14 +1343,37 @@ dependencies = [
 name = "hctk-e2e"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "base64 0.22.1",
  "hctk-conductor-client",
+ "hctk-ledger",
  "hctk-ops",
  "hctk-profile",
  "hctk-test-harness",
+ "hctk-unyt-types",
  "holo_hash",
+ "holochain_client",
+ "holochain_types",
+ "holochain_zome_types",
+ "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "hctk-ledger"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-conductor-client",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-unyt-types",
+ "holo_hash",
+ "holochain_zome_types",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1343,9 +1381,11 @@ name = "hctk-mcp"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hctk-auditor",
  "hctk-compat",
  "hctk-conductor-client",
  "hctk-docs-index",
+ "hctk-ledger",
  "hctk-mcp-host",
  "hctk-ops",
  "hctk-profile",
@@ -1417,6 +1457,7 @@ name = "hctk-unyt-types"
 version = "0.1.0"
 dependencies = [
  "rave_engine",
+ "zfuel",
 ]
 
 [[package]]

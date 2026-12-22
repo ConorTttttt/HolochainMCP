@@ -13,12 +13,11 @@ members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "unyt/auditor",
+  "unyt/ledger",
   "unyt/types",
   "xtask",
 ]
-# `unyt/types` holds the Unyt pins in Cargo.lock and compiles several hundred
-# crates. It is left out of the default build until week 4; use `--workspace` to
-# include it.
 default-members = [
   "core/conductor-client",
   "core/ops",
@@ -32,6 +31,9 @@ default-members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "unyt/auditor",
+  "unyt/ledger",
+  "unyt/types",
   "xtask",
 ]
 exclude = ["fixtures/spike-happ"]
@@ -52,6 +54,7 @@ all = "warn"
 holochain_client = "=0.9.1"
 ham = { git = "https://github.com/unytco/ham", rev = "fbb4b6eb8a79a507e9453b709ed00f15c5618fb4" }
 rave_engine = { git = "https://github.com/unytco/unyt-app", rev = "5df508cf45b305ff94bf37577b9fc22d78cdf913" }
+zfuel = "=0.9.1"
 hdk = "=0.7.1"
 hdi = "=0.8.1"
 # The types that `holochain_client` 0.9.1 speaks but does not re-export.
@@ -85,12 +88,15 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 
 # This workspace
+hctk-auditor = { path = "unyt/auditor" }
 hctk-cli-host = { path = "interfaces/cli-host" }
 hctk-compat = { path = "holochain/compat" }
 hctk-conductor-client = { path = "core/conductor-client" }
 hctk-docs-index = { path = "holochain/docs-index" }
+hctk-ledger = { path = "unyt/ledger" }
 hctk-mcp-host = { path = "interfaces/mcp-host" }
 hctk-ops = { path = "core/ops" }
 hctk-profile = { path = "core/profile" }
 hctk-runtime = { path = "holochain/runtime" }
 hctk-test-harness = { path = "core/test-harness" }
+hctk-unyt-types = { path = "unyt/types" }

@@ -173,8 +173,12 @@ fn folder_of(root: &Path, manifest: Option<&str>) -> Result<String> {
 }
 
 fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) -> bool {
-    if target == "rave_engine" {
+    if matches!(target, "rave_engine" | "zfuel") {
         return name == "hctk-unyt-types";
+    }
+    // It re-exports all of `rave_engine`, so naming it is as good as naming that.
+    if target == "hctk-unyt-types" {
+        return matches!(folder, "unyt" | "tests");
     }
     let library = matches!(folder, "core" | "holochain" | "unyt");
     match target_folder {
@@ -265,6 +269,25 @@ mod tests {
             ("hctk-unyt-types", "unyt", "rave_engine", None, true),
             ("hctk-ledger", "unyt", "rave_engine", None, false),
             ("hctk", "interfaces", "rave_engine", None, false),
+            ("hctk-ledger", "unyt", "zfuel", None, false),
+            (
+                "hctk-ledger",
+                "unyt",
+                "hctk-conductor-client",
+                Some("core"),
+                true,
+            ),
+            ("hctk", "interfaces", "hctk-ledger", Some("unyt"), true),
+            ("hctk", "interfaces", "hctk-unyt-types", Some("unyt"), false),
+            ("hctk-ops", "core", "hctk-unyt-types", Some("unyt"), false),
+            (
+                "hctk-runtime",
+                "holochain",
+                "hctk-unyt-types",
+                Some("unyt"),
+                false,
+            ),
+            ("hctk-e2e", "tests", "hctk-unyt-types", Some("unyt"), true),
         ] {
             assert_eq!(
                 allowed(name, folder, target, target_folder),

@@ -11,11 +11,13 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+hctk-auditor.workspace = true
 hctk-cli-host.workspace = true
 hctk-compat.workspace = true
 # The admin half is for people. `hctk-mcp` must never enable it.
 hctk-conductor-client = { workspace = true, features = ["admin"] }
 hctk-docs-index.workspace = true
+hctk-ledger.workspace = true
 hctk-ops.workspace = true
 hctk-profile.workspace = true
 hctk-runtime.workspace = true

@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 rave_engine.workspace = true
+zfuel.workspace = true

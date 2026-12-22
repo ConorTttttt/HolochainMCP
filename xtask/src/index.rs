@@ -190,7 +190,7 @@ fn locked_crate(root: &Path, name: &str) -> Result<Locked> {
     })
 }
 
-fn cargo_home() -> Result<PathBuf> {
+pub(crate) fn cargo_home() -> Result<PathBuf> {
     if let Some(home) = std::env::var_os("CARGO_HOME") {
         return Ok(home.into());
     }
@@ -222,7 +222,7 @@ fn unpack_crate(cargo_home: &Path, work: &Path, name: &str, locked: &Locked) -> 
 }
 
 /// Finds Cargo's checkout of a Git dependency at `commit`.
-fn git_checkout(cargo_home: &Path, repository: &str, commit: &str) -> Result<PathBuf> {
+pub(crate) fn git_checkout(cargo_home: &Path, repository: &str, commit: &str) -> Result<PathBuf> {
     for entry in std::fs::read_dir(cargo_home.join("git/checkouts"))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -239,7 +239,7 @@ fn git_checkout(cargo_home: &Path, repository: &str, commit: &str) -> Result<Pat
 
 /// Copies `paths` out of `commit` itself, so local edits to the checkout and the
 /// checkout's current branch have no effect.
-fn export(repository: &Path, commit: &str, paths: &[&str], to: &Path) -> Result<()> {
+pub(crate) fn export(repository: &Path, commit: &str, paths: &[&str], to: &Path) -> Result<()> {
     std::fs::create_dir_all(to)?;
     let tar = to.join("export.tar");
     run(Command::new("git")
@@ -254,7 +254,7 @@ fn export(repository: &Path, commit: &str, paths: &[&str], to: &Path) -> Result<
     Ok(std::fs::remove_file(tar)?)
 }
 
-fn run(command: &mut Command) -> Result<()> {
+pub(crate) fn run(command: &mut Command) -> Result<()> {
     let status = command
         .status()
         .with_context(|| format!("cannot run {:?}", command.get_program()))?;

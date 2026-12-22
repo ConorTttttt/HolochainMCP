@@ -2,6 +2,7 @@
 
 mod index;
 mod pins;
+mod unyt;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -21,8 +22,19 @@ enum Command {
         #[command(subcommand)]
         command: IndexCommand,
     },
+    /// The pinned Unyt release that the local test network runs
+    Unyt {
+        #[command(subcommand)]
+        command: UnytCommand,
+    },
     /// Check the version pins and the dependency rules between folders
     CheckPins,
+}
+
+#[derive(Subcommand)]
+enum UnytCommand {
+    /// Download the hApp, `unyt_cli` and two agreement templates to `.hctk/unyt`
+    Fetch,
 }
 
 #[derive(Subcommand)]
@@ -67,6 +79,9 @@ fn main() -> Result<()> {
         Command::Index {
             command: IndexCommand::Diff { source, old },
         } => index::diff(&root()?, &source, &old),
+        Command::Unyt {
+            command: UnytCommand::Fetch,
+        } => unyt::fetch(&root()?),
         Command::CheckPins => pins::check(&root()?),
     }
 }
