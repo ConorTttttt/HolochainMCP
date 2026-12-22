@@ -1,0 +1,23 @@
+[package]
+name = "hctk-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Read-only inspection of a running conductor"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+# Never with the admin feature: `hctk-mcp` links this crate.
+hctk-conductor-client.workspace = true
+hctk-ops.workspace = true
+holo_hash.workspace = true
+holochain_client.workspace = true
+holochain_types.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

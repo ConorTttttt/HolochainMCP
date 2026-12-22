@@ -27,6 +27,7 @@ pub fn check(root: &Path) -> Result<()> {
     let mut problems = check_versions(&metadata)?;
     problems.extend(check_folders(&metadata, root)?);
     problems.extend(check_profiles(&metadata, root)?);
+    problems.extend(check_server(root)?);
     ensure!(problems.is_empty(), "{}", problems.join("\n"));
     println!("pins and dependency rules hold");
     Ok(())
@@ -128,6 +129,35 @@ fn check_folders(metadata: &Value, root: &Path) -> Result<Vec<String>> {
     Ok(problems)
 }
 
+/// The features that the server really gets. The rule above reads only what each
+/// manifest asks for, and one feature can also turn on another.
+fn check_server(root: &Path) -> Result<Vec<String>> {
+    let output = Command::new(env!("CARGO"))
+        .args(["tree", "--locked", "-p", "hctk-mcp", "-e", "normal,build"])
+        .args(["--prefix", "none", "--format", "{p}|{f}"])
+        .current_dir(root)
+        .stderr(std::process::Stdio::inherit())
+        .output()?;
+    ensure!(output.status.success(), "cargo tree failed");
+    server_problems(&String::from_utf8(output.stdout)?)
+}
+
+fn server_problems(tree: &str) -> Result<Vec<String>> {
+    let clients: Vec<&str> = tree
+        .lines()
+        .filter(|line| line.starts_with("hctk-conductor-client "))
+        .collect();
+    // If the name changes, this must fail and not pass by finding nothing.
+    ensure!(!clients.is_empty(), "hctk-mcp has no hctk-conductor-client");
+    let admin = clients.iter().any(|line| {
+        let features = line.split('|').nth(1).unwrap_or_default();
+        let features = features.trim_end_matches(" (*)");
+        features.split(',').any(|feature| feature == "admin")
+    });
+    let problem = "hctk-mcp gets the admin feature of hctk-conductor-client";
+    Ok(admin.then(|| problem.to_owned()).into_iter().collect())
+}
+
 /// The packages that may link code which uses an admin port. Every other one is
 /// refused, so no library can pass the feature on to `hctk-mcp`.
 fn may_administer(name: &str) -> bool {
@@ -159,7 +189,7 @@ fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) 
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed, check_folders, may_administer};
+    use super::{allowed, check_folders, may_administer, server_problems};
     use serde_json::{json, Value};
     use std::path::Path;
 
@@ -175,6 +205,17 @@ mod tests {
         ] {
             assert_eq!(may_administer(name), expected, "{name}");
         }
+    }
+
+    #[test]
+    fn an_admin_feature_from_anywhere_is_reported() {
+        let problems = |tree: &str| server_problems(tree).unwrap().len();
+        let line = "hctk-conductor-client v0.1.0 (/w/core/conductor-client)";
+        assert_eq!(problems(&format!("hctk-mcp v0.1.0|\n{line}|")), 0);
+        assert_eq!(problems(&format!("{line}|\n{line}| (*)")), 0);
+        assert_eq!(problems(&format!("{line}|admin")), 1);
+        assert_eq!(problems(&format!("{line}|admin,default (*)")), 1);
+        assert!(server_problems("hctk-mcp v0.1.0|").is_err());
     }
 
     #[test]

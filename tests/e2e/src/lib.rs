@@ -1,11 +1,17 @@
 //! Drives the built `hctk` and `hctk-mcp` programs as a user and a client would.
 
+mod setup;
+
+pub use setup::{Setup, TIMEOUT, ZOME};
+
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 const REPLY_DEADLINE: Duration = Duration::from_secs(30);
@@ -18,16 +24,7 @@ pub fn root() -> PathBuf {
 /// The path of a program in this workspace, built if it is out of date.
 pub fn program(name: &str) -> PathBuf {
     static BUILT: OnceLock<()> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let status = Command::new(env!("CARGO"))
-            .args([
-                "build", "--locked", "--quiet", "-p", "hctk", "-p", "hctk-mcp",
-            ])
-            .current_dir(root())
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "the programs did not build");
-    });
+    BUILT.get_or_init(|| build().expect("the programs build"));
     // This test runs from `<target>/<profile>/deps`.
     let test = std::env::current_exe().expect("test path");
     let path = test
@@ -37,6 +34,39 @@ pub fn program(name: &str) -> PathBuf {
         .join(name);
     assert!(path.is_file(), "{} is missing", path.display());
     path
+}
+
+/// Builds both programs, once for each nextest run. Every test is its own process, and
+/// they would otherwise all wait for each other to find that nothing changed.
+fn build() -> std::io::Result<()> {
+    let test = std::env::current_exe()?;
+    let stamp = test.with_file_name("hctk-e2e-built");
+    let mut stamp = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(stamp)?;
+    // Held until the build ends. Closing the file unlocks it.
+    stamp.lock()?;
+    let run = std::env::var("NEXTEST_RUN_ID").ok();
+    let mut last = String::new();
+    stamp.read_to_string(&mut last)?;
+    if run.as_ref().is_some_and(|run| *run == last) {
+        return Ok(());
+    }
+    // One at a time. Cargo would otherwise give the server the admin feature that the
+    // command line asks for, and the tests would run another program than users do.
+    for package in ["hctk", "hctk-mcp"] {
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--locked", "--quiet", "-p", package])
+            .current_dir(root())
+            .status()?;
+        assert!(status.success(), "{package} did not build");
+    }
+    stamp.set_len(0)?;
+    stamp.rewind()?;
+    stamp.write_all(run.unwrap_or_default().as_bytes())
 }
 
 /// The built index. Tests do not build it, because that may need the network.
@@ -104,19 +134,21 @@ pub struct McpClient {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
+    log: Option<JoinHandle<String>>,
     next_id: u64,
     /// Sent with each request in revision 2026-07-28, which has no handshake.
     meta: Option<Value>,
 }
 
 impl McpClient {
-    fn spawn(env: &[(&str, &str)]) -> Self {
+    fn spawn(server: &[&str], env: &[(&str, &str)]) -> Self {
         let mut child = command("hctk-mcp")
-            .args(["serve", "docs"])
+            .arg("serve")
+            .args(server)
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("hctk-mcp starts");
         let stdout = BufReader::new(child.stdout.take().expect("piped"));
@@ -128,18 +160,30 @@ impl McpClient {
                 }
             }
         });
+        let mut stderr = child.stderr.take().expect("piped");
+        let log = std::thread::spawn(move || {
+            let mut text = String::new();
+            stderr.read_to_string(&mut text).expect("a UTF-8 log");
+            text
+        });
         Self {
             stdin: child.stdin.take(),
             child,
             lines,
+            log: Some(log),
             next_id: 0,
             meta: None,
         }
     }
 
-    /// Connects with the 2025-11-25 handshake.
+    /// Connects to the documentation server.
     pub fn connect(env: &[(&str, &str)]) -> Self {
-        let mut client = Self::spawn(env);
+        Self::connect_to(&["docs"], env)
+    }
+
+    /// Connects to `hctk-mcp serve <server>` with the 2025-11-25 handshake.
+    pub fn connect_to(server: &[&str], env: &[(&str, &str)]) -> Self {
+        let mut client = Self::spawn(server, env);
         let reply = client.request(
             "initialize",
             json!({
@@ -155,7 +199,7 @@ impl McpClient {
 
     /// Connects as a 2026-07-28 client, which describes itself in every request.
     pub fn connect_stateless() -> Self {
-        let mut client = Self::spawn(&[]);
+        let mut client = Self::spawn(&["docs"], &[]);
         client.meta = Some(json!({
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientInfo": { "name": "hctk-e2e", "version": "0" },
@@ -172,18 +216,29 @@ impl McpClient {
 
     /// Sends a request and waits for its reply. Anything on standard output that is
     /// not a JSON-RPC message fails the test.
-    pub fn request(&mut self, method: &str, mut params: Value) -> Value {
+    pub fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.start(method, params);
+        self.finish(id)
+    }
+
+    /// Sends a request and returns its ID, for [`McpClient::finish`].
+    pub fn start(&mut self, method: &str, mut params: Value) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
         if let Some(meta) = &self.meta {
             params["_meta"] = meta.clone();
         }
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        id
+    }
+
+    /// Waits for the reply to a request.
+    pub fn finish(&mut self, id: u64) -> Value {
         loop {
             let line = self
                 .lines
                 .recv_timeout(REPLY_DEADLINE)
-                .unwrap_or_else(|e| panic!("no reply to {method}: {e}"));
+                .unwrap_or_else(|e| panic!("no reply to request {id}: {e}"));
             let message: Value = serde_json::from_str(&line)
                 .unwrap_or_else(|e| panic!("standard output is not protocol only: {e}: {line}"));
             assert_eq!(message["jsonrpc"], "2.0", "{line}");
@@ -195,10 +250,17 @@ impl McpClient {
 
     /// Calls a tool. `Err` holds the tool error from an `isError` result.
     pub fn call(&mut self, tool: &str, arguments: Value) -> Result<Value, Value> {
-        let reply = self.request(
-            "tools/call",
-            json!({ "name": tool, "arguments": arguments }),
-        );
+        let id = self.start_call(tool, arguments);
+        self.finish_call(id)
+    }
+
+    pub fn start_call(&mut self, tool: &str, arguments: Value) -> u64 {
+        let params = json!({ "name": tool, "arguments": arguments });
+        self.start("tools/call", params)
+    }
+
+    pub fn finish_call(&mut self, id: u64) -> Result<Value, Value> {
+        let reply = self.finish(id);
         let result = &reply["result"];
         let text = result["content"][0]["text"]
             .as_str()
@@ -212,9 +274,21 @@ impl McpClient {
     }
 
     /// Closes standard input and returns whether the server then ended cleanly.
-    pub fn close(mut self) -> bool {
+    pub fn close(self) -> bool {
+        self.close_with_log().0
+    }
+
+    /// Like [`McpClient::close`], and also returns all that it logged. Fails if
+    /// anything but protocol messages is left on standard output.
+    pub fn close_with_log(mut self) -> (bool, String) {
         self.stdin.take();
-        self.child.wait().expect("the server ends").success()
+        let clean = self.child.wait().expect("the server ends").success();
+        for line in self.lines.iter() {
+            let message: Value = serde_json::from_str(&line).expect("protocol only");
+            assert_eq!(message["jsonrpc"], "2.0", "{line}");
+        }
+        let log = self.log.take().expect("read once").join().expect("the log");
+        (clean, log)
     }
 }
 

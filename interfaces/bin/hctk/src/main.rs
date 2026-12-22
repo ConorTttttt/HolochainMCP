@@ -2,6 +2,7 @@
 
 use clap::{value_parser, Arg, Command};
 use hctk_cli_host::{add_commands, failure, run, Outcome};
+use hctk_conductor_client::Session;
 use hctk_docs_index::IndexHandle;
 use hctk_ops::{Ctx, Registry, ToolError};
 use hctk_profile::{Profile, DEFAULT_PROFILE};
@@ -53,12 +54,13 @@ async fn execute() -> Outcome {
     let json = std::env::args_os().any(|arg| arg == "--json");
 
     // Operations need the index path only when they run, but the commands are
-    // generated from them, so read that one flag after parsing a first time.
-    let mut registry = match operations(None) {
+    // generated from them, so read that flag after parsing a first time. The same
+    // goes for the credentials.
+    let mut registry = match operations(None, None) {
         Ok(registry) => registry,
         Err(error) => return failure(&error, json),
     };
-    let matches = match add_commands(command(), &registry).try_get_matches() {
+    let matches = match commands(&registry).try_get_matches() {
         Ok(matches) => matches,
         Err(error) if json && error.use_stderr() => {
             let text = error.render().to_string();
@@ -75,8 +77,12 @@ async fn execute() -> Outcome {
             };
         }
     };
-    if let Some(index) = matches.get_one::<PathBuf>("index") {
-        registry = match operations(Some(index.clone())) {
+    let index = matches.get_one::<PathBuf>("index");
+    let credentials = matches
+        .subcommand_matches("runtime")
+        .and_then(|runtime| runtime.get_one::<PathBuf>("credentials"));
+    if index.is_some() || credentials.is_some() {
+        registry = match operations(index.cloned(), credentials.cloned()) {
             Ok(registry) => registry,
             Err(error) => return failure(&error, json),
         };
@@ -90,10 +96,26 @@ async fn execute() -> Outcome {
     }
 }
 
-fn operations(index: Option<PathBuf>) -> Result<Registry, ToolError> {
+/// The generated commands. The credentials file is chosen by whoever starts the
+/// program and never by a caller, so it is a flag here and not an operation's input.
+fn commands(registry: &Registry) -> Command {
+    add_commands(command(), registry).mut_subcommand("runtime", |runtime| {
+        runtime.arg(
+            Arg::new("credentials")
+                .long("credentials")
+                .global(true)
+                .value_name("PATH")
+                .value_parser(value_parser!(PathBuf))
+                .help("The credentials file, if not in the default place"),
+        )
+    })
+}
+
+fn operations(index: Option<PathBuf>, credentials: Option<PathBuf>) -> Result<Registry, ToolError> {
     let mut registry = Registry::new();
     hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index)))?;
     hctk_compat::register(&mut registry)?;
+    hctk_runtime::register(&mut registry, Arc::new(Session::new(credentials)))?;
     hctk_conductor_client::admin::register(&mut registry)?;
     Ok(registry)
 }

@@ -24,7 +24,7 @@ const FORMAT: u32 = 1;
 /// A key that can call only the functions that its grant lists.
 ///
 /// There is no admin port here, so a program that has only this cannot widen it.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Credentials {
     pub(crate) profile: String,
     pub(crate) environment: String,
@@ -185,8 +185,18 @@ impl Credentials {
         &self.app_id
     }
 
+    pub fn app_port(&self) -> u16 {
+        self.app_port
+    }
+
     pub fn cell_id(&self) -> &CellId {
         &self.cell_id
+    }
+
+    /// The functions that the grant was asked for, by zome. The conductor decides
+    /// from the grant itself and not from this list.
+    pub fn functions(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.functions
     }
 
     /// The public half of the scoped key.

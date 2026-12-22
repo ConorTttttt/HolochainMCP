@@ -1,15 +1,20 @@
 //! The client that a server holds.
 
-use crate::{conductor_error, error::timed_out, Credentials};
+use crate::{codec::Json, conductor_error, error::timed_out, Credentials};
 use hctk_ops::{Effect, ErrorCode, Retry, ToolError};
+use holo_hash::DnaHash;
 use holochain_client::{
-    AppWebsocket, CallZomeOptions, CellInfo, ConductorApiError, ExternIO, WebsocketConfig,
+    AppInfo, AppWebsocket, CallZomeOptions, CellInfo, ConductorApiError, ExternIO, WebsocketConfig,
     ZomeCallTarget,
 };
+use holochain_types::network::{HolochainTransportStats, Kitsune2NetworkMetrics};
 use holochain_websocket::WebsocketError;
 use holochain_zome_types::prelude::{CellId, FunctionName, ZomeName};
 use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -118,6 +123,48 @@ impl AppClient {
         })
     }
 
+    /// Like [`AppClient::call`], for a function whose types are not known. Bytes in
+    /// the output become text; the input can hold only what JSON can.
+    pub async fn call_json(
+        &self,
+        zome: &str,
+        function: &str,
+        effect: Effect,
+        input: &Value,
+        timeout: Duration,
+    ) -> Result<Value, ToolError> {
+        let output: Json = self.call(zome, function, effect, input, timeout).await?;
+        Ok(output.0)
+    }
+
+    /// The app as the conductor sees it now. It holds network seeds, which are the
+    /// only secret of a private network, so do not pass it on whole.
+    pub async fn app_info(&self) -> Result<AppInfo, ToolError> {
+        let info = read("reading the app's state", self.ws.app_info()).await?;
+        info.ok_or_else(|| {
+            ToolError::new(
+                ErrorCode::ConductorUnavailable,
+                "the conductor no longer has this app",
+            )
+        })
+    }
+
+    /// Signed agent records from the peer store, each a JSON text.
+    pub async fn agent_infos(&self) -> Result<Vec<String>, ToolError> {
+        read("reading the peer store", self.ws.agent_info(None)).await
+    }
+
+    pub async fn network_stats(&self) -> Result<HolochainTransportStats, ToolError> {
+        read("reading network statistics", self.ws.dump_network_stats()).await
+    }
+
+    pub async fn network_metrics(
+        &self,
+    ) -> Result<HashMap<DnaHash, Kitsune2NetworkMetrics>, ToolError> {
+        let metrics = self.ws.dump_network_metrics(None, false);
+        read("reading network metrics", metrics).await
+    }
+
     /// Like [`AppClient::call`], with MessagePack in and out.
     pub async fn call_raw(
         &self,
@@ -142,6 +189,16 @@ impl AppClient {
                     .with_context("function", function)
             })
     }
+}
+
+/// Awaits a request that changes nothing.
+async fn read<T>(
+    action: &str,
+    request: impl Future<Output = Result<T, ConductorApiError>>,
+) -> Result<T, ToolError> {
+    request
+        .await
+        .map_err(|e| conductor_error(e, Effect::ReadNetwork, action))
 }
 
 fn token_rejected() -> ToolError {

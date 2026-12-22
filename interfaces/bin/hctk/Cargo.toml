@@ -18,4 +18,5 @@ hctk-conductor-client = { workspace = true, features = ["admin"] }
 hctk-docs-index.workspace = true
 hctk-ops.workspace = true
 hctk-profile.workspace = true
+hctk-runtime.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }

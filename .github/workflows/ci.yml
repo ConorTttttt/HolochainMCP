@@ -19,7 +19,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: nix develop --command bash -euo pipefail {0}
@@ -42,7 +42,7 @@ jobs:
       # Above, the command line turns the admin feature on for the whole build. This
       # is the client as a server links it.
       - name: Clippy without the admin feature
-        run: cargo clippy --locked -p hctk-conductor-client -- -D warnings
+        run: cargo clippy --locked -p hctk-conductor-client -p hctk-mcp -- -D warnings
       # The index is not committed, and the end-to-end tests read it.
       - name: Build the documentation index
         run: cargo xtask index build
@@ -50,3 +50,10 @@ jobs:
       # `.config/nextest.toml` runs those one at a time.
       - name: Test
         run: cargo nextest run --locked
+      # The same programs against the candidate conductor. Only `holochain`, `hc` and
+      # `lair-keystore` differ, which the first command proves.
+      - name: Test against Holochain 0.7.3
+        shell: nix develop .#candidate --command bash -euo pipefail {0}
+        run: |
+          cargo run --locked --quiet -p hctk -- compat check --profile holochain-0.7.3
+          cargo nextest run --locked -E 'package(hctk-test-harness) | binary(scoped_grants) | binary(tool2_runtime)'

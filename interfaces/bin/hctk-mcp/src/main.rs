@@ -1,6 +1,7 @@
 //! The `hctk-mcp` server. Speaks MCP on stdio, and logs to standard error only.
 
 use clap::{Args, Parser, Subcommand};
+use hctk_conductor_client::Session;
 use hctk_docs_index::IndexHandle;
 use hctk_mcp_host::serve_stdio;
 use hctk_ops::{Ctx, McpRegistry, Registry, ToolError};
@@ -34,6 +35,8 @@ enum Command {
 enum Server {
     /// Pinned documentation and version checks. Needs no network
     Docs(DocsArgs),
+    /// Read-only inspection of one app in a running conductor
+    Runtime(RuntimeArgs),
 }
 
 #[derive(Args)]
@@ -46,11 +49,20 @@ struct DocsArgs {
     index: Option<PathBuf>,
 }
 
+/// There is no admin port here, and nothing in this program could use one.
+#[derive(Args)]
+struct RuntimeArgs {
+    /// Version and environment profile
+    #[arg(long, env = "HCTK_PROFILE", default_value = DEFAULT_PROFILE, value_name = "NAME|PATH")]
+    profile: String,
+    /// The credentials file from `hctk grant create`, if not in the default place
+    #[arg(long, value_name = "PATH")]
+    credentials: Option<PathBuf>,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let Command::Serve {
-        server: Server::Docs(args),
-    } = Cli::parse().command;
+    let Command::Serve { server } = Cli::parse().command;
 
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -58,7 +70,11 @@ async fn main() -> ExitCode {
         .with_max_level(LevelFilter::INFO)
         .init();
 
-    let (registry, cx) = match docs(args) {
+    let (group, ready) = match server {
+        Server::Docs(args) => ("docs", docs(args)),
+        Server::Runtime(args) => ("runtime", runtime(args)),
+    };
+    let (registry, cx) = match ready {
         Ok(ready) => ready,
         Err(error) => {
             eprintln!("hctk-mcp: {error}");
@@ -69,7 +85,7 @@ async fn main() -> ExitCode {
         }
     };
     // The environment is in the name, so two servers cannot be confused.
-    let name = format!("hctk-docs-{}", cx.profile.environment());
+    let name = format!("hctk-{group}-{}", cx.profile.environment());
     match serve_stdio(&name, registry, cx).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -88,4 +104,15 @@ fn docs(args: DocsArgs) -> Result<(McpRegistry, Ctx), ToolError> {
     hctk_docs_index::register(&mut registry, index)?;
     hctk_compat::register(&mut registry)?;
     Ok((registry.for_mcp()?, Ctx::new(profile)))
+}
+
+/// Checks the credentials now, so that a file for another profile stops the launch.
+/// The conductor may be down: each call connects if it needs to.
+fn runtime(args: RuntimeArgs) -> Result<(McpRegistry, Ctx), ToolError> {
+    let cx = Ctx::new(Profile::resolve(&args.profile)?);
+    let session = Arc::new(Session::new(args.credentials));
+    session.credentials(&cx)?;
+    let mut registry = Registry::new();
+    hctk_runtime::register(&mut registry, session)?;
+    Ok((registry.for_mcp()?, cx))
 }

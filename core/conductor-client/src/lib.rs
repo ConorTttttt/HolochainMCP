@@ -2,8 +2,9 @@
 //!
 //! The crate has two halves that do not mix:
 //!
-//! - [`AppClient`] and [`Credentials`] are all that a server needs to read. Neither
-//!   has a field for an admin port, an admin connection or the agent's own key.
+//! - [`Session`], [`AppClient`] and [`Credentials`] are all that a server needs to
+//!   read. None has a field for an admin port, an admin connection or the agent's own
+//!   key.
 //! - `admin` sets the credentials up. It exists only with the `admin` feature,
 //!   which `cargo xtask check-pins` refuses to the MCP server.
 //!
@@ -13,9 +14,12 @@
 #[cfg(feature = "admin")]
 pub mod admin;
 mod app;
+mod codec;
 mod credentials;
 mod error;
+mod session;
 
 pub use app::AppClient;
 pub use credentials::{default_path, Credentials};
 pub use error::conductor_error;
+pub use session::Session;

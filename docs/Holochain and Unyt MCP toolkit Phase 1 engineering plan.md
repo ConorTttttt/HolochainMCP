@@ -9,7 +9,7 @@ Build the toolkit in Rust, as one Cargo workspace, with every tool written once 
 Four findings from the current sources change the design:
 
 1. **The version line has moved and split.** Holochain [0.7.3](https://github.com/holochain/holochain/releases/tag/holochain-0.7.3) was released on 21 December 2026. Unyt’s app still builds against 0.7.1, and [HAM](https://github.com/unytco/ham) pins `holochain_client = "=0.9.1"`. Pin the Rust library line and the conductor binary separately.
-2. **Read-only can be enforced by the conductor.** A zome-call capability grant can list the exact functions a key may call. Neither HAM signing path does this: lair signing carries the agent’s full authority, and its fallback grant covers all functions.
+2. **The conductor can enforce read-only zome calls.** A zome-call capability grant can list the exact functions a key may call. Neither HAM signing path does this: lair signing carries the agent’s full authority, and its fallback grant covers all functions. The grant does not limit other app-interface requests; see “Where read-only is enforced”.
 3. **Payment drafts need no signing code.** Unyt ships [app links](https://github.com/unytco/unyt-app/blob/main/docs/app-links.md) that open its own pay form pre-filled. A person must press submit, so the approval gate already exists outside the LLM.
 4. **Fees are global, not per lane.** `unit_fees` sits in the global definition. Lanes carry service units, agreements, special agents and a validity window.
 
@@ -150,7 +150,7 @@ pub trait Operation: Send + Sync {
 
 ### Where read-only is enforced
 
-The enforcement point is the conductor, not the tool list. The set-up runs once, by a person:
+For zome calls, the enforcement point is the conductor, not the tool list. For every other app-interface request, it is the toolkit’s own code and the secrecy of the credentials file. The set-up runs once, by a person:
 
 1. `hctk grant create --profile <name>` connects to the admin interface and generates a key pair.
 2. It commits one capability grant with `GrantedFunctions::Listed`, containing only the profile’s read functions.
@@ -159,7 +159,12 @@ The enforcement point is the conductor, not the tool list. The set-up runs once,
 
 A grant is a write to the agent’s source chain. HAM’s documentation warns that granting on an already-closed chain is invalid and gets the agent warranted by peers. `hctk grant create` must therefore refuse a closed chain and ask for confirmation on any live profile.
 
-**Limit of this boundary:** it holds only if the AI assistant cannot reach the admin port or key files another way. An assistant with a shell under the same user account can. Run live profiles under a separate operating-system user, or run the assistant in a container.
+**What the grant does not cover:** a capability grant restricts zome calls only. The app authentication token also opens the rest of the app interface, and `GrantDirectSignalCapability` commits a record to the source chain with that token alone: no scoped key and no capability secret. This was confirmed on Holochain 0.7.2 on 22 December 2026, when one such request grew a chain from 5 records to 6. Two rules follow:
+
+- `hctk-mcp` never makes this request. `AppClient` in `core/conductor-client` offers no method for it, and must not gain one for any app-interface request that writes.
+- The credentials file must stay outside every path that the AI assistant can read. Anyone who can read it can write to the chain, whatever the grant lists.
+
+**Limit of this boundary:** it holds only if the AI assistant cannot reach the admin port, the credentials file or other key files another way. An assistant with a shell under the same user account can. Run live profiles under a separate operating-system user, or run the assistant in a container.
 
 ## 3. Phased build plan, weeks 1 to 6
 
@@ -330,7 +335,7 @@ tools:
 
 ### Wire types
 
-JSON has no byte type, so an untyped JSON-to-MessagePack conversion sends hashes as text. That works for functions taking `ActionHashB64` and fails for those taking `ActionHash`. Unyt’s `CommitmentInput` uses both.
+JSON has no byte type, so an untyped JSON-to-MessagePack conversion sends hashes as text. That works for functions taking `ActionHashB64`. It also works for those taking `ActionHash` in a zome built with HDK 0.7.1, as the tool 2 tests show, because `holo_hash` 0.7.1 accepts text when it decodes a hash. Other HDK versions are untested, so typed tools still verify each hash and send the binary form below. Unyt’s `CommitmentInput` uses both types.
 
 | Manifest type | JSON form | MessagePack form |
 | --- | --- | --- |

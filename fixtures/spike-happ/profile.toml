@@ -25,4 +25,4 @@ app_id = "fixture"
 role = "fixture"
 
 [grant.functions]
-fixture_coordinator = ["ping_read"]
+fixture_coordinator = ["ping_read", "chain_summary", "has_action", "slow_read"]
