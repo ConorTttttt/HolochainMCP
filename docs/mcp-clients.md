@@ -9,7 +9,7 @@ confuses them.
 | --- | --- | --- |
 | docs | `hctk-mcp serve docs` | the index from `cargo xtask index build` |
 | runtime | `hctk-mcp serve runtime --credentials <FILE>` | a read key from `hctk grant create` |
-| unyt | `hctk-mcp serve unyt --credentials <FILE>` | the same; includes `unyt.payment.draft` |
+| unyt | `hctk-mcp serve unyt --credentials <FILE>` | the same; includes `unyt.payment.draft` and `unyt.draft_match` |
 | agreements | `hctk-mcp serve agreements --templates <DIR>` | a directory of templates; no network |
 | happ | `hctk-mcp serve happ --bundle <DIR> --credentials <FILE>` | a bundle from `hctk happ build` |
 

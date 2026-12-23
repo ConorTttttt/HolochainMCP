@@ -3,20 +3,19 @@
 mod notes;
 mod setup;
 mod terminal;
-mod unyt;
 
+pub use hctk_unyt_network::{
+    amount, root, until, unyt_file, Exchange, LoneAgent, UnytAgent, UnytNetwork, LANE, RULES,
+    SERVICE_UNIT, UNYT_ROLE, UNYT_ZOME,
+};
 pub use notes::{refused, Files, Notes, PASSPHRASE};
 pub use setup::{assert_hides_secrets, Setup, TIMEOUT, ZOME};
 pub use terminal::Terminal;
-pub use unyt::{
-    until, unyt_file, Exchange, LoneAgent, UnytAgent, UnytNetwork, LANE, SERVICE_UNIT, UNYT_ROLE,
-    UNYT_ZOME,
-};
 
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
@@ -24,11 +23,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 const REPLY_DEADLINE: Duration = Duration::from_secs(30);
-
-pub fn root() -> PathBuf {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    here.ancestors().nth(2).expect("workspace root").to_owned()
-}
 
 /// The path of a program in this workspace, built if it is out of date.
 pub fn program(name: &str) -> PathBuf {
@@ -328,4 +322,24 @@ impl Drop for McpClient {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The shipped profile, so that its grant list is what the tests prove sufficient.
+pub const UNYT_PROFILE: &str = "unyt-1.0";
+
+/// Creates a scoped key for one agent, as a person would.
+pub fn grant(network: &UnytNetwork, agent: &UnytAgent) -> PathBuf {
+    let path = network
+        .sandbox(&agent.app_id)
+        .path()
+        .join(format!("{}.json", agent.app_id));
+    let port = agent.admin_port.to_string();
+    let args = ["grant", "create", &port, "--app-id", &agent.app_id];
+    let file = ["--credentials", path.to_str().unwrap(), "--json"];
+    let created = hctk(
+        &[&args[..], &file, &["--profile", UNYT_PROFILE]].concat(),
+        &[],
+    );
+    assert_eq!(created.exit_code, 0, "{}", created.stdout);
+    path
 }

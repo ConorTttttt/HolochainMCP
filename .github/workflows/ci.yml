@@ -55,8 +55,9 @@ jobs:
       - name: Check the machine before the conductor tests
         run: cargo xtask preflight
       # The baseline, Holochain 0.7.3, which the first command proves. Includes the sandbox
-      # conductor tests, which build the fixture hApp first. `.config/nextest.toml` runs
-      # those one at a time.
+      # conductor tests, which build the fixture hApp first, and the lab in `tests/lab`.
+      # `.config/nextest.toml` runs those one at a time. The recorders in
+      # `tests/e2e/tests/recordings.rs` are ignored, because they rewrite the fixtures.
       - name: Test on Holochain 0.7.3
         run: |
           cargo run --locked --quiet -p hctk -- compat check

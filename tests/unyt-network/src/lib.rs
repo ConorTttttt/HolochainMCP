@@ -1,7 +1,13 @@
 //! A local Unyt network of named agents, each on its own conductor. They find each other
 //! through a server on this machine.
+//!
+//! For the tests in `tests/`, and for the lab. Nothing here takes an address or a port, so
+//! it can only ever reach the conductors that it starts.
 
-use crate::root;
+mod flows;
+
+pub use flows::{amount, Agreement};
+
 use anyhow::{ensure, Context, Result};
 use hctk_test_harness::{Conductors, LocalNetwork, Sandbox};
 use hctk_unyt_types::engine::entries::global::lanes::{
@@ -9,13 +15,11 @@ use hctk_unyt_types::engine::entries::global::lanes::{
     UnitIssuerMap,
 };
 use hctk_unyt_types::engine::entries::{
-    AcceptInput, AgreementDefInput, CodeTemplate, CommitmentInput, ExecutionEngine, ExecutorRules,
-    FeeTerms, GlobalDefinition, MigrationConfig, Oracles, OtherOptions, ReceiptInput,
-    SmartAgreement, SystemRAVEAgreements, TransactionFeeCompute, UnitDefinition,
+    AgreementDefInput, CodeTemplate, ExecutionEngine, FeeTerms, GlobalDefinition, MigrationConfig,
+    Oracles, OtherOptions, SmartAgreement, SystemRAVEAgreements, TransactionFeeCompute,
+    UnitDefinition, UpdateSmartAgreementInput,
 };
-use hctk_unyt_types::engine::{
-    InitializeGlobalDefinition, LaneInit, NewUnit, UnitIndexMap, UnitMap,
-};
+use hctk_unyt_types::engine::{InitializeGlobalDefinition, LaneInit, NewUnit, UnitIndexMap};
 use hctk_unyt_types::Fraction;
 use holo_hash::{ActionHash, ActionHashB64, AgentPubKey};
 use holochain_client::{
@@ -29,7 +33,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const UNYT_ROLE: &str = "alliance";
@@ -41,6 +45,12 @@ pub const SERVICE_UNIT: &str = "SVC";
 /// Long enough that no definition expires during a test.
 const WINDOW: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const VISIBLE: Duration = Duration::from_secs(60);
+
+/// The root of this workspace.
+pub fn root() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    here.ancestors().nth(2).expect("workspace root").to_owned()
+}
 
 /// A file that `cargo xtask unyt fetch` put in place.
 pub fn unyt_file(name: &str) -> PathBuf {
@@ -81,6 +91,33 @@ impl UnytAgent {
             .await
             .map_err(|e| anyhow::anyhow!("{} calling {function}: {e:?}", self.app_id))?;
         Ok(output.decode()?)
+    }
+
+    /// Publishes a template, and one agreement in the way that `edit` leaves it.
+    pub async fn publish(
+        &self,
+        dir: &Path,
+        agreement: &str,
+        edit: impl FnOnce(&mut Value),
+    ) -> Result<Agreement> {
+        publish(self, dir, agreement, edit).await
+    }
+
+    /// Publishes the next version of an agreement, as `edit` leaves the template's file.
+    pub async fn update(
+        &self,
+        previous: &Agreement,
+        dir: &Path,
+        agreement: &str,
+        edit: impl FnOnce(&mut Value),
+    ) -> Result<Agreement> {
+        let template = previous.template.clone();
+        let input = UpdateSmartAgreementInput {
+            previous_smart_agreement_hash: previous.id.clone().into(),
+            updated_smart_agreement: smart_agreement(dir, agreement, &template, edit)?,
+        };
+        let id = self.call("update_smart_agreement", input).await?;
+        Ok(Agreement { template, id })
     }
 
     pub fn cell(&self) -> &CellId {
@@ -145,6 +182,11 @@ impl UnytNetwork {
     /// A network with one lane, one service unit and a 1% fee on the base unit. Each
     /// name becomes an agent, whose app has that name too. The first is the progenitor.
     pub async fn start(names: &[&str]) -> Result<Self> {
+        Self::with_fee_trigger(names, "1000").await
+    }
+
+    /// The same, but Unyt collects an agent's fees once it owes this much.
+    pub async fn with_fee_trigger(names: &[&str], trigger: &str) -> Result<Self> {
         let mut conductors = Conductors::new().await?;
         let mut agents: Vec<UnytAgent> = Vec::new();
         for name in names {
@@ -157,7 +199,7 @@ impl UnytNetwork {
             agents.push(install(sandbox, &admin, name, Some(key), &progenitor).await?);
         }
         let progenitor = agents.first().context("a network needs an agent")?;
-        define_network(progenitor).await?;
+        define_network(progenitor, trigger).await?;
         let lane = define_lane(progenitor).await?;
         let network = Self {
             agents,
@@ -201,37 +243,10 @@ impl UnytNetwork {
     /// `payer` gives 10 of the base unit to `payee`, and gets 5 of the service unit.
     pub async fn exchange(&self, payer: &str, payee: &str, note: &str) -> Result<Exchange> {
         let (payer, payee) = (self.agent(payer), self.agent(payee));
-        let commitment: ActionHashB64 = payer
-            .call(
-                "create_commitment",
-                CommitmentInput {
-                    counterparty: payee.key.clone().into(),
-                    amount: UnitMap::from(vec![(0, "-10"), (1, "5")]),
-                    note: Some(note.to_owned()),
-                    lane_definitions: vec![self.lane.clone()],
-                },
-            )
-            .await?;
-        let accept: ActionHashB64 = until("the commitment can be accepted", || {
-            payee.call(
-                "create_accept",
-                AcceptInput {
-                    commitment: commitment.clone(),
-                    note: None,
-                },
-            )
-        })
-        .await?;
-        let receipt: ActionHashB64 = until("the accept can be receipted", || {
-            payer.call(
-                "create_receipt_for_accept",
-                ReceiptInput {
-                    hash: accept.clone(),
-                    note: None,
-                },
-            )
-        })
-        .await?;
+        let given = amount(&[(0, "-10"), (1, "5")]);
+        let commitment = payer.commit(payee, given, note, &self.lane).await?;
+        let accept = payee.accept(&commitment).await?;
+        let receipt = payer.receipt(&accept).await?;
         Ok(Exchange {
             commitment,
             accept,
@@ -331,24 +346,25 @@ async fn connect(
     Ok(AppWebsocket::connect(address, token.token, signer.clone().into(), None).await?)
 }
 
-/// Publishes one agreement from the pinned library.
-async fn agreement(
-    progenitor: &UnytAgent,
-    title: &str,
-    executor: Option<&AgentPubKey>,
-    credit: Option<Value>,
-) -> Result<ActionHashB64> {
-    let dir = unyt_file("library").join(title);
+/// Publishes a template and one of its agreements, both in the layout of Unyt's
+/// `smart_agreement_library`. `edit` can change the agreement first.
+async fn publish(
+    author: &UnytAgent,
+    dir: &Path,
+    agreement: &str,
+    edit: impl FnOnce(&mut Value),
+) -> Result<Agreement> {
     let text = |name: &str| std::fs::read_to_string(dir.join(name)).context(name.to_owned());
     let options: OtherOptions = serde_json::from_str(&text("other_options.json")?)?;
     let definition: AgreementDefInput =
         serde_json::from_str(&text("agreement_definition_input.json")?)?;
-    let template: ActionHashB64 = progenitor
+    let title = dir.file_name().context("a template has a name")?;
+    let template: ActionHashB64 = author
         .call(
             "create_code_template",
             CodeTemplate {
                 version: "0.0.0".parse()?,
-                title: title.to_owned(),
+                title: title.to_string_lossy().into_owned(),
                 execution_engine: ExecutionEngine::Rhai,
                 // The engine wants the script as a MessagePack string.
                 execution_code: ExternIO::encode(text("execution_code.rhai")?)?.0,
@@ -364,28 +380,35 @@ async fn agreement(
             },
         )
         .await?;
-    let mut rules: Value = serde_json::from_str(&text("agreements/agreement_rules_1.json")?)?;
-    if let Some(credit) = credit {
-        rules["input_rules"][0]["instruction"]["Fixed"] = credit;
-    }
-    progenitor
-        .call(
-            "create_smart_agreement",
-            SmartAgreement {
-                title: rules["title"].as_str().unwrap_or_default().to_owned(),
-                version: "0.0.0".parse()?,
-                code_template_id: template.into(),
-                input_rules: serde_json::from_value(rules["input_rules"].clone())?,
-                roles: serde_json::from_value(rules["roles"].clone())?,
-                executor_rules: executor.map_or(ExecutorRules::Any, |agent| {
-                    ExecutorRules::AuthorizedExecutor(agent.clone().into())
-                }),
-                tags: serde_json::from_value(rules["tags"].clone())?,
-                permissions: serde_json::from_value(rules["permissions"].clone())?,
-            },
-        )
-        .await
+    let agreement = smart_agreement(dir, agreement, &template, edit)?;
+    let id = author.call("create_smart_agreement", agreement).await?;
+    Ok(Agreement { template, id })
 }
+
+fn smart_agreement(
+    dir: &Path,
+    agreement: &str,
+    template: &ActionHashB64,
+    edit: impl FnOnce(&mut Value),
+) -> Result<SmartAgreement> {
+    let path = dir.join("agreements").join(agreement);
+    let text = std::fs::read_to_string(&path).context(path.display().to_string())?;
+    let mut rules: Value = serde_json::from_str(&text)?;
+    edit(&mut rules);
+    Ok(SmartAgreement {
+        title: rules["title"].as_str().unwrap_or_default().to_owned(),
+        version: "0.0.0".parse()?,
+        code_template_id: template.clone().into(),
+        input_rules: serde_json::from_value(rules["input_rules"].clone())?,
+        roles: serde_json::from_value(rules["roles"].clone())?,
+        executor_rules: serde_json::from_value(rules["executor_rules"].clone())?,
+        tags: serde_json::from_value(rules["tags"].clone())?,
+        permissions: serde_json::from_value(rules["permissions"].clone())?,
+    })
+}
+
+/// The agreement file that every template in the library has.
+pub const RULES: &str = "agreement_rules_1.json";
 
 fn definition(progenitor: &AgentPubKey, credit: &ActionHashB64) -> Result<LaneDefinition> {
     let now = Timestamp::now();
@@ -413,22 +436,23 @@ fn definition(progenitor: &AgentPubKey, credit: &ActionHashB64) -> Result<LaneDe
     })
 }
 
-async fn define_network(progenitor: &UnytAgent) -> Result<()> {
+async fn define_network(progenitor: &UnytAgent, trigger: &str) -> Result<()> {
     let limits = json!({ "0": "10000", "1": "10000" });
-    let credit = agreement(
-        progenitor,
-        "__system_credit_limit_computation",
-        None,
-        Some(limits),
-    )
-    .await?;
-    let collection = agreement(
-        progenitor,
-        "__system_transaction_fee_collection",
-        Some(&progenitor.key),
-        None,
-    )
-    .await?;
+    let library = |name: &str| unyt_file("library").join(name);
+    let credit = library("__system_credit_limit_computation");
+    let credit = publish(progenitor, &credit, RULES, |rules| {
+        rules["input_rules"][0]["instruction"]["Fixed"] = limits;
+        rules["executor_rules"] = json!({ "Any": null });
+    })
+    .await?
+    .id;
+    let collection = library("__system_transaction_fee_collection");
+    let collection = publish(progenitor, &collection, RULES, |rules| {
+        let collector = progenitor.key.to_string();
+        rules["executor_rules"] = json!({ "AuthorizedExecutor": collector });
+    })
+    .await?
+    .id;
     let _: ActionHash = progenitor
         .call(
             "initialize_global_definition",
@@ -453,7 +477,7 @@ async fn define_network(progenitor: &UnytAgent) -> Result<()> {
                     fee: Some(FeeTerms {
                         spender_pay_percent: Fraction::new(1, 100)?,
                         fee_cap: None,
-                        fee_trigger: "1000".parse()?,
+                        fee_trigger: trigger.parse()?,
                         exempt_agents: Vec::new(),
                     }),
                 }],

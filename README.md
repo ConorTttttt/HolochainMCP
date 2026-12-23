@@ -11,7 +11,7 @@ Two programs, built from one registry of operations:
 | 2 Runtime | five read-only `runtime.*` | `serve runtime` |
 | 3 Unyt ledger | `unyt.balance`, `units`, `lanes`, `history`, `audit`, `explain` | `serve unyt` |
 | 4 hApp to MCP | tools from a YAML manifest; writes become approval requests | `serve happ` |
-| 5 Payments and agreements | `unyt.payment.draft`; `agreements.list`, `validate`, `run` | `serve unyt`, `serve agreements` |
+| 5 Payments and agreements | `unyt.payment.draft`, `unyt.draft_match`; `agreements.list`, `validate`, `run` | `serve unyt`, `serve agreements` |
 
 ## Build and check
 
@@ -54,12 +54,40 @@ A write key names the bundles that it is for, by digest. Building a bundle again
 needs a new key, from `create_write --replace`, which commits one more grant. So does a key
 from Phase 1, which has an older format.
 
+## Auditing a Unyt account
+
+```bash
+hctk unyt audit                 # the whole chain, back to its start
+hctk unyt audit --full          # the same, without the checkpoint
+```
+
+The audit reads the source chain itself and compares it with the history that Unyt's own
+zome gives. It lists every record that it could not read, and says `complete: false` if
+there is one. After an audit with no findings it keeps a checkpoint in
+`~/.local/state/hctk/checkpoints`, and the next one reads only what is new. A checkpoint is
+a cache, not evidence: the output says whether one was used, and `--full` ignores it.
+
+## Trying an agreement on a throwaway network
+
+```bash
+nix develop
+cargo xtask unyt fetch && cargo xtask preflight
+cargo run -p hctk-lab -- lockbox
+```
+
+The lab starts a local network, publishes the template from `fixtures/agreements`, runs the
+agreement as `tests/lab/scenarios/<template>.json` says, and compares each run with the
+native one. It takes no address, port or profile, so it cannot reach a conductor that is
+already running. It is test code, and no shipped program contains it.
+
 ## Security boundaries
 
 - No toolkit key can call Unyt's spending functions. A profile may grant only the 18
   reviewed reads of the `transactor` zome (`UNYT_READS`, matched by zome name), and no
   write to it at all.
 - A payment draft is a link. A person submits it in Unyt, which signs with its own keys.
+- `unyt.draft_match` returns every transaction that has the terms of a draft. Nothing in a
+  transaction says which link it came from, so it never says that a draft was paid.
 - `hctk-mcp` never links the admin or execute features, and refuses to start with a
   write operation registered.
 - `hctk approve` refuses a bundle that the write key does not name, before it asks for the

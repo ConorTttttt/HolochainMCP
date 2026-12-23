@@ -1281,6 +1281,7 @@ dependencies = [
  "hctk-ops",
  "hctk-profile",
  "hctk-unyt-types",
+ "holo_hash",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -1312,10 +1313,13 @@ dependencies = [
  "async-trait",
  "hctk-ledger",
  "hctk-ops",
+ "hctk-profile",
  "holo_hash",
+ "holochain_zome_types",
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1396,12 +1400,11 @@ dependencies = [
  "hctk-ops",
  "hctk-profile",
  "hctk-test-harness",
+ "hctk-unyt-network",
  "hctk-unyt-types",
  "holo_hash",
  "holochain_client",
- "holochain_types",
  "holochain_zome_types",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -1428,10 +1431,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hctk-lab"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hctk-agreement-kit",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-unyt-network",
+ "hctk-unyt-types",
+ "holo_hash",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hctk-ledger"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "hctk-conductor-client",
  "hctk-ops",
  "hctk-profile",
@@ -1441,6 +1461,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1496,6 +1517,8 @@ dependencies = [
  "hctk-ledger",
  "hctk-ops",
  "hctk-profile",
+ "holo_hash",
+ "holochain_zome_types",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -1533,6 +1556,22 @@ dependencies = [
  "anyhow",
  "hctk-conductor-client",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "hctk-unyt-network"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hctk-test-harness",
+ "hctk-unyt-types",
+ "holo_hash",
+ "holochain_client",
+ "holochain_types",
+ "holochain_zome_types",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

@@ -129,6 +129,64 @@ fn each_rule_of_the_form_is_enforced() {
     }
 }
 
+fn agreement(inputs: &str) -> String {
+    let mut encoded = String::new();
+    encode(inputs, &mut encoded);
+    let start = PUBLISHED[4].split_once("&inputs=").unwrap().0;
+    format!("{start}&inputs={encoded}")
+}
+
+/// The app reads the text of `inputs` for what `JSON.parse` hides.
+#[test]
+fn inputs_hold_only_what_the_form_would_show() {
+    for good in [
+        "{}",
+        r#"{"a":1,"b":{"a":1},"c":[{"a":1},{"a":2}]}"#,
+        r#"{"n":120.50,"m":-0.0,"k":1e3,"big":9007199254740992,"s":"a \\ \" {,}:"}"#,
+        r#"{"n":1e21,"m":0.000001,"k":1.5e-7}"#,
+    ] {
+        parse(&agreement(good)).unwrap_or_else(|e| panic!("{good}: {e}"));
+    }
+    for (bad, expected) in [
+        (r#"{"a":1,"a":2}"#, "twice"),
+        (r#"{"a":1,"\u0061":2}"#, "twice"),
+        (r#"{"x":[{"b":1,"b":1}]}"#, "twice"),
+        (r#"{"n":9007199254740993}"#, "9007199254740993"),
+        (r#"{"n":1e999}"#, "out of range"),
+        (r#"{"n":0.10000000000000000001}"#, "0.10000000000000000001"),
+        (r#"{"s":"a\u202eb"}"#, "direction"),
+        (r#"{"a\u0000b":1}"#, "control"),
+        (r#"{"receiver":7}"#, "inputs.receiver"),
+        (r#"{"a":}"#, "not valid JSON"),
+    ] {
+        let error = parse(&agreement(bad)).expect_err(bad);
+        assert!(error.0.contains(expected), "{bad}: {error}");
+    }
+}
+
+#[test]
+fn a_name_may_be_encoded_and_a_value_left_out() {
+    let link = parse(&pay("&m%65mo=hello")).unwrap();
+    assert_eq!(link.param("memo"), Some("hello"));
+    assert_eq!(parse(&pay("&memo")).unwrap().param("memo"), Some(""));
+    assert!(parse(&pay("&m%65mo=a&memo=b")).is_err());
+}
+
+#[test]
+fn a_trade_cannot_name_one_unit_on_both_sides() {
+    let trade = |query: &str| parse(&format!("https://link.unyt.dev/{NET}/trade?{query}"));
+    trade("give=1%20HF&get=2%20HOT").unwrap();
+    trade("give_price=5%20USD&give_unit=HF&get=2%20HOT").unwrap();
+    for query in [
+        "give=1%20HF&get=2%20HF",
+        "give=1%20HF&get_price=5%20USD&get_unit=HF",
+        "give_price=5%20USD&give_unit=HF&get=2%20HF",
+    ] {
+        let error = trade(query).unwrap_err();
+        assert!(error.0.contains("both"), "{query}: {error}");
+    }
+}
+
 #[test]
 fn build_checks_what_it_writes() {
     let params = vec![

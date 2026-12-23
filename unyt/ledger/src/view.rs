@@ -27,12 +27,15 @@ pub enum Origin {
     Conductor,
     /// A file, and not anybody's current account.
     Recording,
+    /// A file that was made up for a test. No conductor ever held this account.
+    SyntheticRecording,
 }
 
 impl From<&Source> for Origin {
     fn from(source: &Source) -> Self {
         match source {
             Source::Conductor(_) => Self::Conductor,
+            Source::Recording(book) if book.synthetic.is_some() => Self::SyntheticRecording,
             Source::Recording(_) => Self::Recording,
         }
     }

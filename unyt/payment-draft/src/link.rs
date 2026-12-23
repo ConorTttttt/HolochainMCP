@@ -212,7 +212,8 @@ fn decode(name: &str, value: &str) -> Result<String, LinkError> {
 
 /// Reads and checks a link.
 pub fn parse(text: &str) -> Result<Link, LinkError> {
-    if text.chars().count() > MAX_LENGTH {
+    // The app counts as JavaScript does.
+    if text.encode_utf16().count() > MAX_LENGTH {
         return refuse(format!("the link is longer than {MAX_LENGTH} characters"));
     }
     if text.chars().any(|c| c.is_control() || c == ' ') {
@@ -255,13 +256,15 @@ pub fn parse(text: &str) -> Result<Link, LinkError> {
     let mut params: Vec<(String, String)> = Vec::new();
     if !query.is_empty() {
         for pair in query.split('&') {
-            let (name, value) = pair
-                .split_once('=')
-                .ok_or_else(|| LinkError(format!("`{pair}` is not a name and a value")))?;
-            // The app ignores a name that the action does not list.
-            if !allowed.contains(&name) {
+            // As in the app, a pair without `=` has an empty value, and a name can be
+            // percent-encoded. The app ignores a name that the action does not list.
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            let Ok(name) = decode("name", name) else {
                 continue;
-            }
+            };
+            let Some(name) = allowed.iter().find(|allowed| **allowed == name).copied() else {
+                continue;
+            };
             let value = decode(name, value)?;
             if !repeats.contains(&name) && params.iter().any(|(key, _)| key == name) {
                 return refuse(format!("`{name}` appears twice"));
@@ -317,6 +320,15 @@ fn check_values(link: &Link) -> Result<(), LinkError> {
             _ => {}
         }
     }
+    if link.action == Action::Trade {
+        let gives = side(link, "give", "give_unit");
+        if side(link, "get", "get_unit")
+            .iter()
+            .any(|unit| gives.contains(unit))
+        {
+            return refuse("a trade cannot name one unit in both `give` and `get`");
+        }
+    }
     // A price takes the place of the amounts on its side, and needs the unit that pays it.
     for (price, unit, amounts) in [
         ("price", "unit", &["amount"][..]),
@@ -332,6 +344,13 @@ fn check_values(link: &Link) -> Result<(), LinkError> {
         }
     }
     Ok(())
+}
+
+/// The units on one side of a trade.
+fn side<'a>(link: &'a Link, amounts: &str, unit: &str) -> Vec<&'a str> {
+    let amounts = link.all(amounts).into_iter();
+    let units = amounts.filter_map(|amount| amount.split_once(' ').map(|(_, unit)| unit));
+    units.chain(link.param(unit)).collect()
 }
 
 /// `prefix` and 48 letters, digits, `-` or `_`.
@@ -383,12 +402,12 @@ pub fn positive_number(value: &str) -> bool {
     well_formed && value.bytes().any(|b| (b'1'..=b'9').contains(&b))
 }
 
+/// Whether the network has the unit is for whoever knows the network.
 fn symbol(name: &str, value: &str) -> Result<(), LinkError> {
-    if (1..=16).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        Ok(())
-    } else {
-        refuse(format!("`{name}` must be a unit symbol"))
+    if value.is_empty() || value.contains(char::is_whitespace) {
+        return refuse(format!("`{name}` must be a unit symbol"));
     }
+    text(name, value)
 }
 
 /// Returns the unit.
@@ -425,10 +444,101 @@ fn inputs(value: &str) -> Result<(), LinkError> {
     if object.contains_key("return_address") {
         return refuse("`inputs` cannot fill `return_address`");
     }
-    if let Some(receiver) = object.get("receiver").and_then(|v| v.as_str()) {
-        shape("inputs.receiver", receiver, "uhCAk")?;
+    json_text(value)?;
+    if let Some(receiver) = object.get("receiver") {
+        shape(
+            "inputs.receiver",
+            receiver.as_str().unwrap_or_default(),
+            "uhCAk",
+        )?;
     }
     Ok(())
+}
+
+/// Reads JSON that is known to be valid, for what a parser hides: it keeps the last of a
+/// key that repeats in one object, and it rounds a number.
+fn json_text(json: &str) -> Result<(), LinkError> {
+    // The keys of each open object. An array has none.
+    let mut open: Vec<Option<Vec<String>>> = Vec::new();
+    let mut at_key = false;
+    let mut rest = json;
+    while let Some(first) = rest.chars().next() {
+        let length = match first {
+            '"' => {
+                let mut escaped = false;
+                let end = rest[1..].find(|c| {
+                    let ends = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    ends
+                });
+                end.map_or(rest.len(), |end| end + 2)
+            }
+            '{' | '}' | '[' | ']' | ',' | ':' => 1,
+            c if c.is_whitespace() => c.len_utf8(),
+            _ => rest
+                .find(|c: char| c.is_whitespace() || "{}[]:,\"".contains(c))
+                .unwrap_or(rest.len()),
+        };
+        let (token, after) = rest.split_at(length);
+        rest = after;
+        match first {
+            '{' => {
+                open.push(Some(Vec::new()));
+                at_key = true;
+            }
+            '[' => open.push(None),
+            '}' | ']' => drop(open.pop()),
+            ',' => at_key = matches!(open.last(), Some(Some(_))),
+            '"' => {
+                let read: String = serde_json::from_str(token)
+                    .map_err(|e| LinkError(format!("`inputs` is not valid JSON: {e}")))?;
+                text("inputs", &read)?;
+                if let (true, Some(Some(keys))) = (at_key, open.last_mut()) {
+                    if keys.contains(&read) {
+                        return refuse(format!("`inputs` has the key `{read}` twice"));
+                    }
+                    keys.push(read);
+                }
+                at_key = false;
+            }
+            '-' | '0'..='9' if !reads_back(token) => {
+                return refuse(format!(
+                    "`inputs` has the number {token}, which the form would show as another"
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Whether the nearest double is written with the same digits.
+fn reads_back(token: &str) -> bool {
+    let Ok(read) = token.parse::<f64>() else {
+        return false;
+    };
+    // Rust and JavaScript both write the shortest digits that read back as the double.
+    read.is_finite() && digits_of(token) == digits_of(&format!("{read:e}"))
+}
+
+/// A number as its sign, significant digits and the power of ten of the last one.
+fn digits_of(number: &str) -> Option<(bool, String, i64)> {
+    let (negative, number) = match number.strip_prefix('-') {
+        Some(number) => (true, number),
+        None => (false, number),
+    };
+    let (digits, exponent) = number.split_once(['e', 'E']).unwrap_or((number, "0"));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let digits = format!("{whole}{fraction}");
+    let digits = digits.trim_start_matches('0');
+    let significant = digits.trim_end_matches('0');
+    if significant.is_empty() {
+        return Some((false, String::new(), 0));
+    }
+    let exponent: i64 = exponent.parse().ok()?;
+    let dropped = digits.len() - significant.len();
+    let power = exponent - fraction.len() as i64 + dropped as i64;
+    Some((negative, significant.to_owned(), power))
 }
 
 #[cfg(test)]

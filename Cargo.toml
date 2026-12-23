@@ -15,6 +15,8 @@ members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "tests/lab",
+  "tests/unyt-network",
   "unyt/agreement-kit",
   "unyt/auditor",
   "unyt/ledger",
@@ -37,6 +39,8 @@ default-members = [
   "interfaces/cli-host",
   "interfaces/mcp-host",
   "tests/e2e",
+  "tests/lab",
+  "tests/unyt-network",
   "unyt/agreement-kit",
   "unyt/auditor",
   "unyt/ledger",
@@ -122,4 +126,5 @@ hctk-payment-draft = { path = "unyt/payment-draft" }
 hctk-profile = { path = "core/profile" }
 hctk-runtime = { path = "holochain/runtime" }
 hctk-test-harness = { path = "core/test-harness" }
+hctk-unyt-network = { path = "tests/unyt-network" }
 hctk-unyt-types = { path = "unyt/types" }

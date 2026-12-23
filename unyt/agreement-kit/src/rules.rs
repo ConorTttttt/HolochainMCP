@@ -390,26 +390,28 @@ struct Code {
 impl Code {
     fn new(source: &str) -> Self {
         let with_strings = blank(source, false);
+        let bare = blank(source, true);
         Self {
-            locks: with_strings.contains("\"locked\""),
-            bare: blank(source, true),
+            locks: with_strings.contains("\"locked\"") || sets_locked(&bare),
+            bare,
             with_strings,
         }
     }
 
     fn check(&self, consumed: &[String], inputs: &[String], found: &mut Findings) {
         const SECTION: &str = "Rules for the Output";
+        let bare = without_sign_tests(&self.bare);
         for word in ["to_num", "parse_float", "to_float", "to_decimal"] {
-            if words(&self.bare).any(|(w, _)| w == word) {
+            if words(&bare).any(|(w, _)| w == word) {
                 found.error(
                     "amounts.float",
                     SECTION,
                     CODE,
-                    format!("`{word}` turns an amount into a float, which loses precision and fails peer validation; use `add_fuel`, `sub_fuel` and `is_greater_than_eq`"),
+                    format!("`{word}` turns an amount into a float, which loses precision and fails peer validation; use `add_fuel`, `sub_fuel` and `is_greater_than_eq`. Only a comparison with zero is safe"),
                 );
             }
         }
-        if has_float_literal(&self.bare) {
+        if has_float_literal(&bare) {
             found.error(
                 "amounts.float",
                 SECTION,
@@ -502,6 +504,65 @@ fn reads(bare: &str) -> Vec<(&'static str, String)> {
         }
     }
     found
+}
+
+/// Whether the code sets `locked` without quoting it: `output.locked = x`, or
+/// `#{ locked: x }`.
+fn sets_locked(bare: &str) -> bool {
+    words(bare).any(|(word, start)| {
+        let after = bare[start + word.len()..].trim_start();
+        let field = bare[..start].trim_end().ends_with('.');
+        let assigned = after.starts_with('=') && !after.starts_with("==");
+        word == "locked" && ((field && assigned) || (!field && after.starts_with(':')))
+    })
+}
+
+/// Blanks each `to_num(x)` that is only compared with zero, and that zero. The sign of an
+/// amount survives the change to a float, and Unyt's own templates branch on it. What is
+/// inside the brackets stays, so a float in there is still found.
+fn without_sign_tests(bare: &str) -> String {
+    let mut out = bare.to_owned();
+    for (word, start) in words(bare) {
+        if word != "to_num" {
+            continue;
+        }
+        let before = bare[..start].trim_end();
+        let alone = ["if", "while", "return", "&&", "||", "(", "!", "{", ";", ","]
+            .iter()
+            .any(|token| before.ends_with(token));
+        let Some(zero) = compared_zero(bare, start + word.len()).filter(|_| alone) else {
+            continue;
+        };
+        for range in [start..start + word.len(), zero] {
+            let blanks = " ".repeat(range.len());
+            out.replace_range(range, &blanks);
+        }
+    }
+    out
+}
+
+/// Where the zero is in `(x) > 0.0`, if that is all that the number is used for.
+fn compared_zero(bare: &str, open: usize) -> Option<std::ops::Range<usize>> {
+    let mut depth = 0_i32;
+    let close = bare[open..].char_indices().find_map(|(at, c)| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        (depth == 0).then_some((open + at, c))
+    });
+    let (close, ')') = close? else {
+        return None;
+    };
+    let rest = bare[close + 1..].trim_start();
+    let operators = [">=", "<=", "==", "!=", ">", "<"];
+    let number = operators.iter().find_map(|o| rest.strip_prefix(o))?;
+    let number = number.trim_start();
+    let start = bare.len() - number.len();
+    let end = number
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+        .unwrap_or(number.len());
+    let zero = number[..end].chars().all(|c| c == '0' || c == '.') && number.starts_with('0');
+    let after = number[end..].trim_start();
+    let used = after.starts_with(['+', '-', '*', '/', '%']);
+    (zero && !used).then_some(start..start + end)
 }
 
 fn has_float_literal(bare: &str) -> bool {

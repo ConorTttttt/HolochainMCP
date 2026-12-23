@@ -4,7 +4,8 @@ use crate::rules::{check, Finding, Severity};
 use crate::template::Template;
 use async_trait::async_trait;
 use hctk_ops::{Ctx, Effect, ErrorCode, OpMeta, Operation, Registry, ToolError};
-use hctk_unyt_types::{schema, RhaiEngine};
+use hctk_unyt_types::{schema, PresetVariables, RhaiEngine};
+use holo_hash::{ActionHashB64, AgentPubKeyB64};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -144,6 +145,35 @@ struct RunIn {
     /// What the code reads as `inputs`, each as `{ "data": ... }`
     #[serde(default)]
     inputs: Map<String, Value>,
+    /// What the network tells the code about the run. Needed only if the code reads
+    /// `ea_id`, `executor_pub_key` or `executed_timestamp`.
+    execution: Option<ExecutionIn>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ExecutionIn {
+    /// The agreement's hash, beginning `uhCkk`
+    agreement: String,
+    /// The key of the agent who runs it, beginning `uhCAk`
+    executor: String,
+    /// When it runs, such as `2026-01-31T12:00:00Z`
+    time: String,
+}
+
+impl ExecutionIn {
+    fn preset(&self) -> Result<PresetVariables, ToolError> {
+        let bad = |name: &str| ToolError::invalid_input(format!("`execution.{name}` is not valid"));
+        Ok(PresetVariables {
+            ea_id: ActionHashB64::from_b64_str(&self.agreement)
+                .map_err(|_| bad("agreement"))?
+                .into(),
+            executor: AgentPubKeyB64::from_b64_str(&self.executor)
+                .map_err(|_| bad("executor"))?
+                .into(),
+            executed_timestamp: self.time.parse().map_err(|_| bad("time"))?,
+        })
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -198,12 +228,17 @@ impl Operation for Run {
                 mismatch.reason()
             )));
         }
+        let preset = input
+            .execution
+            .as_ref()
+            .map(ExecutionIn::preset)
+            .transpose()?;
         let code = msgpack_string(&template.code);
         let ran = tokio::task::spawn_blocking({
             let given = given.clone();
             move || {
                 RhaiEngine::new()
-                    .execute(&given, code, None)
+                    .execute(&given, code, preset)
                     .map_err(|e| e.to_string())
             }
         })

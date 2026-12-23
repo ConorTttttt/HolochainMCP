@@ -18,4 +18,8 @@ schemars.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+hctk-profile.workspace = true
+holo_hash = { workspace = true, features = ["hashing"] }
+holochain_zome_types.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

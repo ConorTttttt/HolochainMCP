@@ -78,8 +78,17 @@ The same commands as for a conductor, and these:
 
 - `only_the_reviewed_unyt_functions_load_as_reads`: only the reviewed functions load.
 - `an_exchange_agrees_with_unyt_cli_and_the_zome`: our figures are still Unyt's.
-- `each_tampered_history_is_reported_and_an_untouched_one_is_not`: if Unyt changed its
-  types, record the fixture again with the ignored test `record_the_fixture`.
+- `no_untouched_recording_has_a_finding` and `each_changed_figure_is_reported_once`: our
+  copy of Unyt's fee and balance rules still gives Unyt's figures. If Unyt changed its types,
+  record the accounts again from live local networks, then read the difference:
+  `cargo nextest run -p hctk-e2e --test recordings --run-ignored only`. Leave
+  `fixtures/unyt/untouched.json` as it is, because it shows that format 1 still loads.
+- `only_public_agreements_are_drafted_and_every_candidate_is_returned`: Unyt's agreements
+  still have the versions, tags and permissions that the draft rules read.
+- The three network tests of `hctk-lab`: the engine still gives natively what it gives on the
+  network. If a template in `fixtures/agreements` changed in Unyt's library, copy it again.
+- Compare `docs/app-links.md` in Unyt's source with `unyt/payment-draft/src/link.rs`, and
+  repeat section 2 of the smoke test.
 
 ## Roll back
 

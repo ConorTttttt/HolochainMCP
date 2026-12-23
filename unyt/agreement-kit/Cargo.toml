@@ -13,6 +13,7 @@ workspace = true
 async-trait.workspace = true
 hctk-ops.workspace = true
 hctk-unyt-types.workspace = true
+holo_hash.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

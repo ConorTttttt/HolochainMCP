@@ -1,0 +1,13 @@
+{
+  "about": "Two agents pay in, and one of them receives both payments.",
+  "agreement": "agreement_rules_1.json",
+  "rounds": [
+    {
+      "spends": [
+        { "by": "alice", "role": "spender", "amount": { "0": "20.5" } },
+        { "by": "bob", "role": "spender", "amount": { "0": "0.000001" } }
+      ],
+      "inputs": { "receiver": "@bob" }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[package]
+name = "hctk-lab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Runs a Smart Agreement template on a throwaway network and compares the result"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+hctk-agreement-kit.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+hctk-unyt-network.workspace = true
+hctk-unyt-types.workspace = true
+holo_hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }

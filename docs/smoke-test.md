@@ -46,7 +46,63 @@ Allow for the app's documented behaviour, so it is not mistaken for a link fault
    - [ ] After submit, the amount on the ledger matches the draft exactly.
 4. - [ ] A `https://link.unyt.dev/...` link opens Unyt Sandbox and never Unyt Dev.
 
-## 3. MCP clients
+### Every link action
+
+Draft each link with `hctk unyt payment draft --input-json '<input>'` and the sandbox
+credentials, so that hctk has checked it against the network. Open it as above. In each
+form, check that it says "Filled in from a link", that every agent key shows in full, and
+that nothing on the chain has changed before you submit.
+
+| Kind | Input, besides `kind` | What opens |
+| --- | --- | --- |
+| `pay` | `to`, `amounts`, `memo` | The Pay form |
+| `request` | `to`, `amounts`, `memo` | The Request form |
+| `trade` | `to`, `give`, `get` | The trade form, as a new proposal |
+| `view` | `transaction` | The transaction's details, with nothing to submit |
+| `agreement_pay` | `agreement`, `role`, `amounts`, `inputs` | The agreement form |
+| `agreement_request` | `agreement`, `role`, `inputs` | The agreement form, without a payment |
+
+1. `request`
+   - [ ] The form asks to be paid, and does not pay.
+   - [ ] Submitting it writes a proposal, and the balance stays the same.
+2. `trade`
+   - [ ] What the draft lists under `give` is on the side that the person gives, and `get`
+     on the other. Try one with two units on a side.
+   - [ ] A trade with only `get` opens too.
+3. `view`
+   - [ ] The details window opens, and has no button that acts on the transaction.
+   - [ ] Opened by an agent who is not a party, it first says so.
+4. `agreement_pay`
+   - [ ] The agreement and the role are fixed, the amount and the inputs are filled in, and
+     `return_address` is empty for the person to fill in.
+   - [ ] A link to an old version opens the newest, and the form says that it did. The draft
+     named the same version under `newest`.
+   - [ ] In Basic mode the app asks for Advanced mode, and opens nothing.
+5. `agreement_request`
+   - [ ] The same, for a role that takes part without paying.
+6. A price, for `pay` and for `agreement_pay`
+   - [ ] The form shows the price, the rate and the time of the price table beside the
+     amount.
+   - [ ] With a price table older than three hours, no form opens.
+7. What hctk refuses, the app must refuse as well. Take a good `agreement-pay` link and
+   change it by hand to name:
+   - [ ] an example, a lane and a system agreement: "Agreement links open only public
+     agreements".
+   - [ ] a one-time agreement that has run: it says that it already ran.
+   - [ ] `role=executor`, and `return_address` in `inputs`: neither opens a form.
+8. `unyt.draft_match`
+   - [ ] After you submit a `pay` form unchanged, the link has one more candidate.
+   - [ ] After you submit the same form again, it has two, and hctk does not choose.
+   - [ ] After you change the amount in the form, that transaction is not a candidate.
+
+## 3. The audit on a real account
+
+1. `hctk unyt audit` on a rehearsal account that has more than one page of history.
+   - [ ] `complete` is `true`, or `unread` names each record that could not be read.
+   - [ ] A second run says that it used a checkpoint, and gives the same result.
+   - [ ] So does a run with `--full`, which says that it used none.
+
+## 4. MCP clients
 
 - [ ] Claude Code: `/mcp` lists each server under its environment's name.
 - [ ] Claude Desktop: the tools appear, and a call to `docs.lookup` answers with the

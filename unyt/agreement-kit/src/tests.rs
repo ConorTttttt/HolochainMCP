@@ -54,6 +54,76 @@ fn an_undeclared_role_fails_in_both_places_that_name_one() {
     assert!(findings.iter().any(|f| f.rule == "roles.unfilled"));
 }
 
+/// Unyt's own `lockbox` names no executor. Everything else about it is right.
+#[test]
+fn lockbox_fails_only_because_anyone_may_execute_it() {
+    let errors = |template: &Template| -> Vec<&str> {
+        let found = check(template).into_iter();
+        let found = found.filter(|f| f.severity == Severity::Error);
+        found.map(|f| f.rule).collect()
+    };
+    let mut template = Template::load(&fixtures(), "lockbox").unwrap();
+    assert_eq!(errors(&template), ["executor.lock_needs_authorised"]);
+    template.agreements[0].1["executor_rules"] = json!({ "AuthorizedExecutor": AGENT });
+    assert_eq!(errors(&template), Vec::<&str>::new());
+}
+
+/// The errors of `aggregate_payment` with a line of code added to it.
+fn errors_with(line: &str) -> Vec<&'static str> {
+    let mut template = Template::load(&fixtures(), "aggregate_payment").unwrap();
+    template.code = format!("{line}\n{}", template.code);
+    let found = check(&template).into_iter();
+    let found = found.filter(|f| f.severity == Severity::Error);
+    found.map(|f| f.rule).collect()
+}
+
+#[test]
+fn a_float_may_only_be_compared_with_zero() {
+    for line in [
+        "if to_num(add_fuel(a, b)) > 0.0 { }",
+        "if x && to_num(a) <= 0 { }",
+        "while !(to_num(a) == 0.00) { }",
+    ] {
+        assert_eq!(errors_with(line), Vec::<&str>::new(), "{line}");
+    }
+    for line in [
+        "let x = to_num(a);",
+        "if to_num(a) > 0.5 { }",
+        "if to_num(a) > to_num(b) { }",
+        "if b + to_num(a) > 0.0 { }",
+        "if to_num(a) > 0.0 + b { }",
+        "if to_num(a * 0.5) > 0.0 { }",
+        "if to_num(a) + b > 0.0 { }",
+        "if to_num(a",
+        "let x = 0.0;",
+    ] {
+        let errors = errors_with(line);
+        assert!(errors.contains(&"amounts.float"), "{line}: {errors:?}");
+    }
+}
+
+#[test]
+fn a_lock_is_found_however_it_is_written() {
+    const LOCKS: [&str; 1] = ["executor.lock_needs_authorised"];
+    for line in [
+        "output.locked = x;",
+        "output . locked = x;",
+        "let o = #{ locked: x };",
+        "let o = #{ \"locked\": x };",
+        "output[\"locked\"] = x;",
+    ] {
+        assert_eq!(errors_with(line), LOCKS, "{line}");
+    }
+    for line in [
+        "let locked = x;",
+        "if output.locked == x { }",
+        "let y = p.output.locked ?? x;",
+        "// output.locked = x;",
+    ] {
+        assert_eq!(errors_with(line), Vec::<&str>::new(), "{line}");
+    }
+}
+
 #[test]
 fn locking_under_any_executor_fails() {
     let found = rules("locks_under_any");
@@ -222,7 +292,9 @@ async fn validate_reports_and_lists_name_the_templates() {
         json!([
             "aggregate_payment",
             "float_amounts",
+            "lockbox",
             "locks_under_any",
+            "pays_twice",
             "undeclared_role"
         ])
     );
