@@ -107,8 +107,11 @@ that nothing on the chain has changed before you submit.
 - [ ] Run what `hctk mcp-config docs --client claude-code` prints, and paste what
   `--client claude-desktop` prints. Neither needs a change.
 - [ ] Claude Code: `/mcp` lists each server under its environment's name.
-- [ ] Claude Desktop: the tools appear, and a call to `docs.lookup` answers with the
-  network off.
+- [ ] Claude Desktop: quit it fully and start it again. The tools appear in an ordinary chat,
+  and a call to `docs.lookup` answers. This needs the network, because the model does.
+- [ ] The server itself needs no network: run the command and arguments from the Claude Desktop
+  JSON with the network off, such as in a container with `--network none`, and call
+  `docs.lookup` from a script.
 
 ## 5. A clean machine
 
@@ -122,3 +125,14 @@ On a Linux machine with neither Nix nor Rust, and ideally with a person who has 
 ## 6. Isolation
 
 Run the spike in [isolation.md](isolation.md#the-spike), and note the result of each check.
+
+## Results
+
+| Date | Section | Result |
+| --- | --- | --- |
+| 23 December 2026 | 6 | Done. Part A is a go, and part B a no-go: [results](isolation.md#results) |
+| 23 December 2026 | 2 | Deferred: `unyt-app-dev` was not built on the test machine |
+| 23 December 2026 | 1 | Pass, on a Holochain 0.7.3 sandbox with the fixture hApp. That no argument or variable is read was checked in `--help` and the source only. The write key's own capability secret is sealed, so the logs were not searched for it |
+| 23 December 2026 | 3 | Deferred: no rehearsal account on the test machine |
+| 23 December 2026 | 4 | Pass, with Claude Code and Claude Desktop 19.56994.1 on Linux. `claude mcp list` was used in place of the `/mcp` screen. The server answered in a container with no network |
+| 23 December 2026 | 5 | Pass in an `ubuntu:24.04` container, except the README check with a new person: still to do before a release |

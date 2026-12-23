@@ -4,9 +4,11 @@ An assistant with a shell can do whatever its user can do. If that user can read
 credentials file or open the conductor's admin port, the assistant can write to the source
 chain, whatever its MCP server refuses. This guide puts another user in between.
 
-> **Not proven yet.** The templates pass their syntax checks, and the token refresh is tested
-> end to end, but nobody has run the whole design on a real machine. The [spike](#the-spike)
-> below decides whether it holds. Until then, use sandbox accounts only.
+> **Proven on one machine, with a standalone sandbox conductor.** On 23 December 2026 every check
+> of part A of the [spike](#the-spike) that applied there passed: see the [results](#results). It
+> does not work with the Unyt desktop app, which opens no admin port. No Unyt account has been
+> tried behind it, so use sandbox accounts only, and run `hctk doctor` on each machine that you
+> set up.
 
 ## The design
 
@@ -193,8 +195,9 @@ person runs the refresh by hand after each restart.
 **Expect a no-go for the desktop app itself.** At the commit that hctk pins (Unyt 1.0.3), the
 app runs the conductor inside its own process, through `holochain-conductor-runtime` 0.2.0.
 That library opens no admin port, and says so in its source. hctk needs an admin port to
-create a key and to refresh a token, so it could not connect, with or without isolation. We
-have read this in the source and not tried it. An older version of the app may differ.
+create a key and to refresh a token, so it cannot connect, with or without isolation. Unyt
+Sandbox 0.110.1 behaved the same way when we tried it: B1 was a [no-go](#results). Another
+version of the app may differ.
 
 Start with the question that settles it, which changes nothing:
 
@@ -210,6 +213,30 @@ Start with the question that settles it, which changes nothing:
 Unyt hApp and an agent of its own. Part A covers its isolation. Whether such an agent can join
 the Unyt Sandbox network is a separate question, and we have not tested it. The other way is to
 ask Unyt for an admin interface that a person can turn on.
+
+### Results
+
+**23 December 2026**, on a physical machine: Ubuntu 26.04.1 LTS, Linux `7.0.0-48-generic`,
+`sudo-rs` 0.2.13-0ubuntu1.3, nftables 1.1.6, branch `phase-2-m2-m7`.
+
+**Part A: go.**
+
+| # | Result | What happened |
+| --- | --- | --- |
+| A1 | Pass | Exit code 0, all four boundaries `closed`, `not_tested: 0` |
+| A2 | Pass | Exit code 6, with admin port 4444 `OPEN`. The firewall was started again at once |
+| A3 | Pass, without Claude Code | `claude` was not on the `PATH` of `assistant`, so `claude mcp list` was not run. A client on stdio started the server with the exact `sudo` command, and `ping_read` answered `pong` |
+| A4 | Pass | sudo-rs refused the changed argument, an added `--help` and a missing `--profile` |
+| A5 | Pass | The refresh worked through the firewall |
+| A6 | Pass | The `.path` unit started the refresh by itself, and it succeeded in 20 ms. `hctk status` said `accepted`, and the client left open from A3 got `pong` again |
+| A7 | Not applicable | `nftables.service` is inactive on this machine, so a restart of it is untested |
+| A8 | Pass | The rule was back after a reboot. With the conductor started again, the same as A1 |
+
+The [roll back](#roll-back) then left no unit, rule, program, profile or user behind, and the
+other firewall tables were intact.
+
+**Part B: no-go.** With Unyt Sandbox 0.110.1 open and joined, B1 listed no port. B2 to B5 were
+skipped, as B1 says.
 
 ## Roll back
 

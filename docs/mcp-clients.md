@@ -60,7 +60,8 @@ standard error. It also warns about each file that a user other than root can ch
 ## Claude Desktop
 
 `--client claude-desktop` prints JSON for `claude_desktop_config.json` (macOS:
-`~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`):
+`~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`, Linux:
+`~/.config/Claude/`):
 
 ```json
 {
@@ -73,7 +74,8 @@ standard error. It also warns about each file that a user other than root can ch
 }
 ```
 
-If the file already has `mcpServers`, add the entry to it by hand. Then restart the app.
+If the file already has `mcpServers`, add the entry to it by hand. Keep the app's
+other settings. Then quit the app fully and start it again: closing its window may not be enough.
 `hctk happ build` writes the same JSON for its bundle, in `mcp.json`.
 
 ## What a server can never do
