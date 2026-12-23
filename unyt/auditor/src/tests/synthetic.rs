@@ -320,6 +320,55 @@ async fn five_thousand_transactions_are_audited_to_the_start_and_then_only_the_n
     assert_eq!((with.findings.len(), with.transactions_checked), (0, 5_006));
 }
 
+/// Any peer can say which record is the newest, and one can be behind the one that was asked
+/// before. The two newest records here are no transactions, so only the network names them.
+#[tokio::test]
+async fn a_peer_that_is_behind_neither_breaks_an_audit_nor_shortens_the_checkpoint() {
+    let mut account = Synthetic::new().rounds(2);
+    account.link();
+    let all = account.records.len();
+    let (book, reading) = account.read(None).await;
+    assert_eq!(reading.records_read, all);
+    let (checkpoint, first) = (saved(&book), audit(&book));
+    let kept = |book: &Book| saved(book).chain.unwrap().records;
+
+    let behind = account.records[all - 2].action_address().clone();
+    let position = all as u32 - 2;
+    account.head = Some((position, behind));
+
+    // Read in full, the account ends at the head that this peer reports.
+    let (full, reading) = account.read(None).await;
+    assert_eq!(reading.records_read, all - 1);
+    let report = audit(&full);
+    assert_eq!(report.chain_head, Some(Head::Seen { position }));
+    assert!(report.complete, "{report:?}");
+    assert_eq!((&report.findings, &report.unread), (&vec![], &vec![]));
+    assert_eq!(report.transactions_checked, first.transactions_checked);
+
+    // The checkpoint knows more than this peer, and keeps it.
+    let (with, reading) = account.read(Some(checkpoint.clone())).await;
+    assert_eq!(
+        (reading.checkpoint, reading.records_read),
+        (Checkpoint::Used, 0)
+    );
+    assert_eq!(reading.records_from_checkpoint, all);
+    assert_eq!(audit(&with), report);
+    assert_eq!(kept(&with), checkpoint.chain.clone().unwrap().records);
+
+    // Also when there is a new transaction, which the conductor itself knows of.
+    let head = account.head.clone();
+    let mut account = account.rounds(1);
+    account.head = head;
+    let (with, reading) = account.read(Some(checkpoint)).await;
+    assert_eq!(
+        (reading.checkpoint, reading.records_read),
+        (Checkpoint::Used, 3)
+    );
+    assert_eq!(kept(&with).len(), all + 3);
+    let report = audit(&with);
+    assert!(report.complete && report.findings.is_empty(), "{report:?}");
+}
+
 #[tokio::test]
 async fn a_checkpoint_of_another_chain_is_not_used() {
     let (other, _) = Synthetic::new().opening(5).rounds(4).read(None).await;

@@ -210,7 +210,7 @@ async fn an_exchange_agrees_with_unyt_cli_and_the_zome() {
         assert_eq!(audit["not_checked"], json!([]), "{audit}");
         assert_eq!(audit["complete"], true);
         assert_eq!(audit["unread"], json!([]), "{audit}");
-        checkpointed(&mut programs, &audit);
+        checkpointed(&mut programs, &audit, before.length as u64);
 
         let units = programs.read("units", json!({}));
         assert_eq!(units["units"][1]["untrusted_symbol"], SERVICE_UNIT);
@@ -245,7 +245,8 @@ async fn an_exchange_agrees_with_unyt_cli_and_the_zome() {
 }
 
 /// `hctk` audited the account first and left a checkpoint, which `hctk-mcp` then used.
-fn checkpointed(programs: &mut Programs, audit: &Value) {
+/// `length` is how many records the agent's own conductor holds.
+fn checkpointed(programs: &mut Programs, audit: &Value, length: u64) {
     let reading = &audit["reading"];
     assert_eq!(reading["checkpoint"], "used", "{reading}");
     assert_eq!(reading["records_read"], 0, "{reading}");
@@ -274,10 +275,23 @@ fn checkpointed(programs: &mut Programs, audit: &Value) {
         assert_eq!(misled["reading"]["checkpoint"], "used");
     }
 
-    // `full` reads everything again, says so, and replaces the checkpoint.
+    // `full` reads everything again, says so, and replaces the checkpoint. Any peer can say
+    // which record is the newest, and this one can be behind the one that was asked before.
+    // So compare the reading with the head that it reports itself, not with the checkpoint.
     let full = programs.read("audit", json!({ "full": true }));
-    assert_eq!(full["reading"]["checkpoint"], "ignored");
-    assert!(full["reading"]["records_read"].as_u64() >= Some(kept));
+    let (reading, head) = (&full["reading"], &full["chain_head"]);
+    let counts = format!(
+        "reading {reading}, head {head}, complete {}, unread {}, {kept} from the checkpoint \
+         before, {length} on the chain",
+        full["complete"], full["unread"]
+    );
+    assert_eq!(reading["checkpoint"], "ignored", "{counts}");
+    assert_eq!(head["status"], "seen", "{counts}");
+    let read = reading["records_read"].as_u64().unwrap();
+    let to_head = head["position"].as_u64().unwrap() + 1;
+    assert!((to_head..=length).contains(&read), "{counts}");
+    assert_eq!(full["complete"], true, "{counts}");
+    assert_eq!(full["unread"], json!([]), "{counts}");
     for field in ["findings", "not_checked", "complete", "unread"] {
         assert_eq!(full[field], audit[field], "{field}");
     }
@@ -286,8 +300,22 @@ fn checkpointed(programs: &mut Programs, audit: &Value) {
     args.extend(programs.args.iter().map(String::as_str));
     let flag = hctk(&args, &env);
     assert_eq!(flag.json()["result"]["reading"]["checkpoint"], "ignored");
+    let stored = || {
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        let saved: Value = serde_json::from_str(&text).unwrap();
+        saved["account"]["chain"]["records"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let before = stored();
     let again = programs.read("audit", json!({}));
     assert_eq!(again["findings"], json!([]));
+    let after = stored();
+    assert!(
+        after >= before,
+        "the checkpoint went from {before} records to {after}"
+    );
 }
 
 /// Three agents, each on a conductor of its own. One restart does not end the network.

@@ -64,16 +64,19 @@ jobs:
       # `.config/nextest.toml` runs those one at a time. The recorders in
       # `tests/e2e/tests/recordings.rs` are ignored, because they rewrite the fixtures.
       - name: Test on Holochain 0.7.3
+        id: baseline
         run: |
           cargo run --locked --quiet -p hctk -- compat check
-          cargo nextest run --locked
+          cargo nextest run --locked --no-fail-fast
       # The same programs against the secondary conductor. Only `holochain`, `hc` and
-      # `lair-keystore` differ, so only the tests that start one run again.
+      # `lair-keystore` differ, so only the tests that start one run again. A failure on 0.7.3
+      # does not skip this, but one in an earlier step does.
       - name: Test the conductor on Holochain 0.7.2
+        if: ${{ !cancelled() && (success() || steps.baseline.outcome == 'failure') }}
         shell: nix develop .#secondary --command bash -euo pipefail {0}
         run: |
           cargo run --locked --quiet -p hctk -- compat check --profile holochain-0.7.2
-          cargo nextest run --locked -E 'group(sandbox)'
+          cargo nextest run --locked --no-fail-fast -E 'group(sandbox)'
 
   # The programs that people install. Apart from the tests above, because Nix compiles
   # everything once more, for musl.
