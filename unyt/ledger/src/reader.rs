@@ -1,6 +1,10 @@
 //! Reads an account from a conductor or from a recording.
 
-use crate::book::{Book, Definitions, Progress, State, FORMAT};
+use crate::account::{self, Account, Checkpoint, Reading};
+use crate::agreement::Agreement;
+use crate::book::{Book, Definitions, Progress, State};
+use crate::checkpoint;
+use async_trait::async_trait;
 use hctk_conductor_client::Session;
 use hctk_ops::{Ctx, Effect, ErrorCode, ToolError};
 use hctk_profile::Environment;
@@ -9,10 +13,11 @@ use hctk_unyt_types::engine::entries::{
     ExecutorRules, GlobalDefinition, SmartAgreementExt, UnitDefinitionExt,
 };
 use hctk_unyt_types::engine::{
-    self, History, LaneExt, Ledger, Pagination, Transaction, TransactionDetails, WatchStatus,
+    self, ChainStanding, FolderType, History, LaneExt, Ledger, Pagination, Transaction,
+    TransactionDetails, WatchStatus,
 };
-use holo_hash::{ActionHash, ActionHashB64, AgentPubKeyB64, AnyDhtHash};
-use holochain_zome_types::prelude::{ActionData, GetOptions, Record};
+use holo_hash::{ActionHash, ActionHashB64, AgentPubKey, AgentPubKeyB64, AnyDhtHash, DnaHashB64};
+use holochain_zome_types::prelude::{ActionData, ChainStatus, GetOptions, Record};
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::btree_map::Entry;
 use std::fmt::Debug;
@@ -22,12 +27,9 @@ use std::time::Duration;
 
 const ZOME: &str = "transactor";
 const CALL: Duration = Duration::from_secs(20);
-const PAGE: u32 = 50;
-/// How often to start again when the account changes while it is being read.
-const ATTEMPTS: usize = 3;
 /// How many earlier versions of a lane definition to look through.
 const VERSIONS: usize = 64;
-const RECORDING_LIMIT: u64 = 32 * 1024 * 1024;
+const RECORDING_LIMIT: u64 = 128 * 1024 * 1024;
 
 /// Where the account comes from. Chosen when a program starts, and never by a caller.
 #[derive(Clone)]
@@ -60,12 +62,7 @@ impl Source {
         let book: Book = serde_json::from_str::<serde_json::Value>(&text)
             .and_then(serde_json::from_value)
             .map_err(|e| refuse(e.to_string()))?;
-        if book.format != FORMAT {
-            return Err(refuse(format!(
-                "format {} is not {FORMAT}, which this version reads",
-                book.format
-            )));
-        }
+        book.verify().map_err(refuse)?;
         Ok(Self::Recording(Arc::new(book)))
     }
 
@@ -92,10 +89,22 @@ impl Source {
         })
     }
 
+    /// The network of the agent's cell. A recording does not say.
+    pub fn network(&self, cx: &Ctx) -> Result<Option<DnaHashB64>, ToolError> {
+        self.check(cx)?;
+        match self {
+            Self::Conductor(session) => {
+                let credentials = session.credentials(cx)?;
+                Ok(Some(credentials.cell_id().dna_hash().clone().into()))
+            }
+            Self::Recording(_) => Ok(None),
+        }
+    }
+
     pub async fn ledger(&self, cx: &Ctx) -> Result<Ledger, ToolError> {
         self.check(cx)?;
         match self {
-            Self::Conductor(session) => call(session, cx, "get_ledger", ()).await,
+            Self::Conductor(session) => Live(session).ledger(cx).await,
             Self::Recording(book) => Ok(book.ledger.clone()),
         }
     }
@@ -126,13 +135,7 @@ impl Source {
     ) -> Result<History, ToolError> {
         self.check(cx)?;
         let mut page: History = match self {
-            Self::Conductor(session) => {
-                let input = || Pagination {
-                    high_boundary: before,
-                    per_page: limit,
-                };
-                call_with(session, cx, "get_history", input).await?
-            }
+            Self::Conductor(session) => Live(session).page(cx, before, limit).await?,
             Self::Recording(book) => recorded_page(book, before, limit),
         };
         // Unyt appends parked spends after the entries of the same block.
@@ -187,16 +190,128 @@ impl Source {
             Self::Conductor(session) => session,
             Self::Recording(book) => return Ok(book.definitions.clone()),
         };
+        let transactions: Vec<&Transaction> = transactions.iter().collect();
+        let live = Live(session);
+        let found = live.definitions(cx, &transactions, Definitions::default());
+        Ok(Arc::new(found.await?))
+    }
+
+    /// The whole account, and how it was read. `full` ignores the checkpoint.
+    pub async fn book(&self, cx: &Ctx, full: bool) -> Result<(Arc<Book>, Reading), ToolError> {
+        self.check(cx)?;
+        let session = match self {
+            Self::Conductor(session) => session,
+            Self::Recording(book) => {
+                let reading = Reading {
+                    checkpoint: Checkpoint::NotApplicable,
+                    records_read: 0,
+                    records_from_checkpoint: 0,
+                };
+                return Ok((book.clone(), reading));
+            }
+        };
+        let network = session.credentials(cx)?.cell_id().dna_hash().clone().into();
+        let agent = self.agent(cx)?;
+        let earlier = if full {
+            None
+        } else {
+            checkpoint::load(cx, &network, &agent)
+        };
+        let (book, mut reading) = account::read(&Live(session), cx, earlier).await?;
+        if full {
+            reading.checkpoint = Checkpoint::Ignored;
+        }
+        Ok((Arc::new(book), reading))
+    }
+
+    /// Saves a checkpoint of an account in which an audit found nothing wrong. The raw
+    /// records are not kept, so a fault in one of them could not be found again.
+    pub fn keep(&self, cx: &Ctx, book: &Book) -> Result<(), ToolError> {
+        let Self::Conductor(session) = self else {
+            return Ok(());
+        };
+        let Some(resting) = account::resting(book) else {
+            return Ok(());
+        };
+        let network = session.credentials(cx)?.cell_id().dna_hash().clone().into();
+        // Without one, the next audit is only slower.
+        if let Err(error) = checkpoint::save(cx, &network, &resting) {
+            tracing::warn!("cannot save a checkpoint: {error}");
+        }
+        Ok(())
+    }
+}
+
+/// An account that a conductor answers for.
+struct Live<'a>(&'a Session);
+
+#[async_trait]
+impl Account for Live<'_> {
+    fn agent(&self, cx: &Ctx) -> Result<AgentPubKeyB64, ToolError> {
+        let credentials = self.0.credentials(cx)?;
+        Ok(credentials.cell_id().agent_pubkey().clone().into())
+    }
+
+    async fn ledger(&self, cx: &Ctx) -> Result<Ledger, ToolError> {
+        call(self.0, cx, "get_ledger", ()).await
+    }
+
+    async fn page(&self, cx: &Ctx, before: Option<u32>, limit: u32) -> Result<History, ToolError> {
+        let input = || Pagination {
+            high_boundary: before,
+            per_page: limit,
+        };
+        call_with(self.0, cx, "get_history", input).await
+    }
+
+    async fn head(&self, cx: &Ctx) -> Result<Option<(u32, ActionHash)>, ToolError> {
+        let agent: AgentPubKey = self.agent(cx)?.into();
+        let standing: ChainStanding = match call(self.0, cx, "get_chain_standing", agent).await {
+            Ok(standing) => standing,
+            // The network did not answer. That is not a fault of the account.
+            Err(e) if e.code == ErrorCode::ZomeError => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        Ok(match standing.status {
+            ChainStatus::Valid(head) => Some((head.action_seq, head.hash)),
+            _ => None,
+        })
+    }
+
+    /// The agent's own conductor holds its chain, so it is asked first. The network is
+    /// asked for what it does not have.
+    async fn record(&self, cx: &Ctx, id: &ActionHash) -> Result<Option<Record>, ToolError> {
+        for option in [GetOptions::local, GetOptions::network] {
+            let input = || GetInput {
+                hash: id.clone().into(),
+                option: option(),
+            };
+            let found: Option<Record> = call_with(self.0, cx, "hdk_get", input).await?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn definitions(
+        &self,
+        cx: &Ctx,
+        transactions: &[&Transaction],
+        known: Definitions,
+    ) -> Result<Definitions, ToolError> {
+        let session = self.0;
         let mut found = Definitions {
-            units: self.units(cx).await?,
-            lanes: self.lanes(cx).await?,
-            ..Definitions::default()
+            units: call(session, cx, "get_global_units_details", ()).await?,
+            lanes: call(session, cx, "get_all_lane", ()).await?,
+            ..known
         };
         let mut globals = Vec::new();
         let mut lanes = Vec::new();
         for tx in transactions {
             named(tx, &mut globals, &mut lanes);
         }
+        globals.retain(|hash| !found.global.contains_key(&hash.to_string()));
         for hash in globals {
             let Some(record) = record(session, cx, &hash).await? else {
                 continue;
@@ -220,7 +335,7 @@ impl Source {
                     Err(e) => return Err(e),
                 }
             }
-            found.global.insert(hash.to_string(), definition);
+            found.global.insert(hash.to_string(), Arc::new(definition));
         }
         for lane in &found.lanes {
             if let Some(current) = &lane.definition {
@@ -231,6 +346,9 @@ impl Source {
             }
         }
         for hash in &lanes {
+            if found.lane.contains_key(&hash.to_string()) {
+                continue;
+            }
             let Some(record) = record(session, cx, hash).await? else {
                 continue;
             };
@@ -244,52 +362,7 @@ impl Source {
         {
             older_versions(session, cx, &mut found).await?;
         }
-        Ok(Arc::new(found))
-    }
-
-    /// The whole account, with at least the newest `limit` transactions if it has them.
-    pub async fn book(&self, cx: &Ctx, limit: usize) -> Result<Arc<Book>, ToolError> {
-        self.check(cx)?;
-        if let Self::Recording(book) = self {
-            return Ok(book.clone());
-        }
-        for _ in 0..ATTEMPTS {
-            let ledger = self.ledger(cx).await?;
-            let (history, complete) = self.newest(cx, limit).await?;
-            // Otherwise a payment made meanwhile would look like a broken ledger.
-            if self.ledger(cx).await? != ledger {
-                continue;
-            }
-            return Ok(Arc::new(Book {
-                format: FORMAT,
-                agent: self.agent(cx)?,
-                ledger,
-                definitions: self.definitions(cx, &history).await?,
-                history,
-                complete,
-                states: Default::default(),
-            }));
-        }
-        Err(ToolError::new(
-            ErrorCode::ConductorUnavailable,
-            "the account kept changing while it was being read",
-        ))
-    }
-
-    async fn newest(&self, cx: &Ctx, limit: usize) -> Result<(Vec<Transaction>, bool), ToolError> {
-        let mut history = Vec::new();
-        let mut before = None;
-        loop {
-            let page = self.history(cx, before, PAGE).await?;
-            history.extend(page.items);
-            // A boundary that does not move would loop for ever.
-            let stuck = before.is_some_and(|before| page.low_boundary >= before);
-            if page.end_of_chain || stuck || history.len() >= limit {
-                history.sort_by_key(|tx: &Transaction| std::cmp::Reverse(tx.timestamp));
-                return Ok((history, page.end_of_chain));
-            }
-            before = Some(page.low_boundary);
-        }
+        Ok(found)
     }
 }
 
@@ -444,4 +517,61 @@ fn recorded_page(book: &Book, before: Option<u32>, limit: u32) -> History {
         low_boundary: low as u32,
         end_of_chain: low == 0,
     }
+}
+
+/// The input of `get_all_smart_agreements`.
+#[derive(Clone, Debug, Serialize)]
+struct Folder {
+    input: FolderType,
+}
+
+/// Uses only functions that the scoped key may call, which is why it does not ask Unyt for
+/// all versions of one agreement.
+pub(crate) async fn agreement(
+    session: &Session,
+    cx: &Ctx,
+    id: &ActionHash,
+) -> Result<Agreement, ToolError> {
+    let mut found = Vec::new();
+    for input in [FolderType::Public, FolderType::System, FolderType::Lane] {
+        let input = Folder { input };
+        let folder: Vec<Vec<SmartAgreementExt>> =
+            call(session, cx, "get_all_smart_agreements", input).await?;
+        let named = |versions: &Vec<SmartAgreementExt>| {
+            versions
+                .iter()
+                .any(|v| ActionHash::from(v.id.clone()) == *id)
+        };
+        // One with tags of two kinds is in two folders.
+        found.extend(folder.into_iter().filter(named).flatten());
+    }
+    let listed = !found.is_empty();
+    if !listed {
+        let mut next = Some(id.clone());
+        for _ in 0..VERSIONS {
+            let Some(id) = next.take() else {
+                break;
+            };
+            found.push(call(session, cx, "get_smart_agreement", id.clone()).await?);
+            let record = record(session, cx, &id.into()).await?;
+            next = record.and_then(|record| match &record.action().data {
+                ActionData::Update(update) => Some(update.original_action_address.clone()),
+                _ => None,
+            });
+        }
+    }
+    found.sort_by_key(|version: &SmartAgreementExt| std::cmp::Reverse(version.published_at));
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|version| seen.insert(version.id.clone()));
+    let newest = &found[0];
+    let template: ActionHash = newest.code_template_id.clone().into();
+    let template = call(session, cx, "get_code_template", template).await?;
+    let newest: ActionHash = newest.id.clone().into();
+    let status: engine::State = call(session, cx, "get_status", newest).await?;
+    Ok(Agreement {
+        has_run: matches!(status.status, WatchStatus::Completed),
+        versions: found,
+        listed,
+        template,
+    })
 }

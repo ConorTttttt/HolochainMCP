@@ -1,9 +1,11 @@
 //! An offline documentation index, pinned to exact source versions.
 //!
-//! `cargo xtask index build` writes the index. Queries read that one file and
+//! `hctk index build` writes the index. Queries read that one file and
 //! never use the network. A name that the pinned sources do not have is an error,
 //! never a near match.
 
+#[cfg(feature = "build")]
+pub mod build;
 #[cfg(feature = "build")]
 pub mod extract;
 mod ops;
@@ -22,8 +24,10 @@ use std::sync::{Arc, OnceLock};
 /// Bump when the file layout changes, so that an old index is rebuilt.
 pub const FORMAT: u32 = 1;
 
-/// Where the index lives, relative to the directory that holds `profiles/`.
+/// Where the index lives in a checkout, and under `HCTK_HOME`.
 pub const DEFAULT_PATH: &str = ".hctk/docs-index.json";
+/// Where it lives in any other place.
+const FILE: &str = "docs-index.json";
 
 /// Names that existed in an earlier release and are gone from the pinned one.
 /// The index build proves both halves of every entry.
@@ -131,7 +135,7 @@ pub fn parse_removed(text: &str) -> Result<Vec<Removed>, toml::de::Error> {
 impl Index {
     /// Loads an index and checks that it was built from the profile's pins.
     pub fn load(path: &Path, profile: &Profile) -> Result<Self, ToolError> {
-        let rebuild = "Run `cargo xtask index build` in the hctk checkout.";
+        let rebuild = "Run `hctk index build`.";
         let bytes = std::fs::read(path).map_err(|e| {
             ToolError::invalid_input(format!(
                 "cannot read the documentation index at {}: {e}",
@@ -208,6 +212,24 @@ impl Index {
     }
 }
 
+/// Where to look for an index if no path is given. `hctk index build` writes the first.
+///
+/// An installed copy looks under `HCTK_HOME`, then in the person's own data directory,
+/// where they can build one, then in the places that an administrator can write to.
+pub fn default_paths() -> Result<Vec<PathBuf>, ToolError> {
+    let home = hctk_profile::home().map(|home| home.join(DEFAULT_PATH));
+    let places = hctk_profile::places()?;
+    if !hctk_profile::installed() {
+        return Ok(places
+            .iter()
+            .map(|place| place.join(DEFAULT_PATH))
+            .collect());
+    }
+    let user = hctk_profile::user_data_dir().map(|data| data.join(FILE));
+    let shared = places.iter().map(|place| place.join(FILE));
+    Ok(home.into_iter().chain(user).chain(shared).collect())
+}
+
 /// An index that loads on first use, so that commands which do not need it work
 /// without one.
 pub struct IndexHandle {
@@ -232,12 +254,16 @@ impl IndexHandle {
         }
         let path = match &self.path {
             Some(path) => path.clone(),
-            None => hctk_profile::find_home()
-                .ok_or_else(|| {
+            None => {
+                let paths = default_paths()?;
+                let there = paths.iter().find(|path| path.is_file());
+                // If there is none, the error names the one that would be built.
+                let path = there.or(paths.first()).ok_or_else(|| {
                     ToolError::invalid_input("cannot find the documentation index")
                         .with_hint("Set HCTK_HOME to the hctk checkout, or pass `--index`.")
-                })?
-                .join(DEFAULT_PATH),
+                })?;
+                path.clone()
+            }
         };
         let index = Arc::new(Index::load(&path, profile)?);
         Ok(self.index.get_or_init(|| index).clone())

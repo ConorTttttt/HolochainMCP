@@ -12,16 +12,17 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
+hctk-approval.workspace = true
 hctk-conductor-client = { workspace = true, features = ["admin"] }
 hctk-ledger.workspace = true
 hctk-ops.workspace = true
 hctk-profile.workspace = true
 hctk-test-harness.workspace = true
+hctk-unyt-network.workspace = true
 hctk-unyt-types.workspace = true
 holo_hash.workspace = true
 holochain_client.workspace = true
-holochain_types.workspace = true
 holochain_zome_types.workspace = true
-serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }

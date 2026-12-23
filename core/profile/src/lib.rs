@@ -3,6 +3,10 @@
 //! One process loads one profile at launch. A profile that mixes environments,
 //! such as a rehearsal profile holding the live link domain, never loads.
 
+mod places;
+
+pub use places::{configured, home, installed, places, user_data_dir};
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,8 +21,134 @@ const APPROVAL_SECONDS: u32 = 60 * 60;
 const MAX_APPROVAL_SECONDS: u32 = 24 * 60 * 60;
 /// Unyt's coordinator zome.
 const UNYT_ZOME: &str = "transactor";
+/// The only functions of Unyt's zome that a key or tool may call: its reads, as the
+/// shipped profiles grant them. An allowlist, so a function that Unyt adds later is
+/// refused until someone reviews it. Matched by zome name, `transactor`, whatever the
+/// role or hApp.
+pub const UNYT_READS: [&str; 18] = [
+    "get_actionable_transactions",
+    "get_all_lane",
+    "get_all_smart_agreements",
+    "get_chain_standing",
+    "get_code_template",
+    "get_code_templates_by_folder",
+    "get_current_global_definition",
+    "get_global_units_details",
+    "get_history",
+    "get_latest_conversion_sheet",
+    "get_ledger",
+    "get_my_current_applied_credit_limit",
+    "get_parked_spend",
+    "get_smart_agreement",
+    "get_status",
+    "get_transaction",
+    "hdk_get",
+    "whoami",
+];
+/// Every other function of the pinned Unyt release, each reviewed and refused. Some only
+/// read, but no tool needs them. Nothing is allowed or refused because of this list:
+/// `cargo xtask check-pins` compares both lists with the pinned source, so that a
+/// function which nobody has classified stops an upgrade.
+pub const UNYT_REFUSED: [&str; 95] = [
+    "__forward_transfer_in_request",
+    "__listening_for_transfer_in_request",
+    "__notify_user_of_transfer_in_request",
+    "__unyt_bridging_n2_oracle_deposit",
+    "accept_paying_parked_invoice",
+    "add_global_units",
+    "check_agent_exists",
+    "check_validation_receipts",
+    "close_agent_chain",
+    "create_accept",
+    "create_code_template",
+    "create_collect_from_rave",
+    "create_commit_to_proposal",
+    "create_commitment",
+    "create_conversion_table",
+    "create_counter_proposal",
+    "create_data_blob",
+    "create_doc_def",
+    "create_parked_link",
+    "create_parked_spend",
+    "create_proposal",
+    "create_receipt_for_accept",
+    "create_receipt_from_rave",
+    "create_reclaim_balance",
+    "create_reject_proposal",
+    "create_smart_agreement",
+    "drop_off_fees",
+    "execute_rave",
+    "get_actionable_transactions_for_agent",
+    "get_agent_state",
+    "get_agent_summary",
+    "get_agreement_bundle",
+    "get_all_agents",
+    "get_all_conversion_sheets",
+    "get_all_my_data_blobs",
+    "get_all_my_doc_defs",
+    "get_all_my_nameable_units",
+    "get_all_my_rated_units_links",
+    "get_all_my_smart_agreements",
+    "get_all_notification_links",
+    "get_alliance_snapshot",
+    "get_code_template_all_versions",
+    "get_code_template_for_smart_agreements",
+    "get_code_templates_lib",
+    "get_code_templates_lib_all",
+    "get_data_blob",
+    "get_data_blobs_for_doc_def",
+    "get_doc_def",
+    "get_incoming_raves",
+    "get_lane_definitions_in_force",
+    "get_latest_global_definition",
+    "get_migration_close_state",
+    "get_my_code_templates",
+    "get_opened_agreement_state",
+    "get_parked_link_standing",
+    "get_parked_links_by_ea",
+    "get_project_bundle",
+    "get_raves_for_smart_agreement",
+    "get_recovered_commitments",
+    "get_requests_to_execute_agreements",
+    "get_smart_agreement_all_versions",
+    "get_smart_agreements_for_code_template",
+    "get_smart_agreements_with_versions",
+    "get_sorted_requests_to_spend",
+    "hdk_get_details",
+    "hdk_must_get_action",
+    "hdk_must_get_entry",
+    "hdk_must_get_valid_record",
+    "ignore_notification",
+    "init",
+    "initialize_global_definition",
+    "initialize_lane",
+    "initiate_credit_check",
+    "notary_attest_close",
+    "notary_check_closing_summary",
+    "post_commit",
+    "prepare_closing_summary",
+    "preview_migration_state",
+    "read_close_stretch",
+    "recv_remote_signal",
+    "request_close_check",
+    "schedule_unyt_bridging_n1_collect_withdrawals",
+    "search_code_template",
+    "search_data_blob",
+    "search_smart_agreement",
+    "sign",
+    "trigger_transfer_in_request",
+    "unyt_bridging_n2_initiate_deposit",
+    "update_code_template",
+    "update_data_blob",
+    "update_lane_basic_properties",
+    "update_lane_definition",
+    "update_smart_agreement",
+    "update_unit_def",
+    "verify_if_migrated",
+];
 /// Its functions that spend, and `sign`, which signs any JSON with the agent's key.
-const UNYT_NEVER: [&str; 5] = [
+/// Refused by [`UNYT_READS`] already; listed for a clearer reason.
+const UNYT_SPENDS: [&str; 5] = [
     "create_commitment",
     "create_parked_spend",
     "create_proposal",
@@ -147,6 +277,17 @@ pub struct Unyt {
     /// local network has a new hash.
     pub dna_hash: Option<String>,
     pub link_base: String,
+    /// DNA hashes of live networks. A sandbox or rehearsal profile that names one, here
+    /// or in a draft, is refused, so a rehearsal can never draft a link to real money.
+    #[serde(default)]
+    pub live_dna_hashes: Vec<String>,
+}
+
+impl Unyt {
+    /// Whether `hash` is a live network that this profile has been told about.
+    pub fn is_live_network(&self, hash: &str) -> bool {
+        self.live_dna_hashes.iter().any(|live| live == hash)
+    }
 }
 
 /// What `hctk grant create` asks the conductor to allow. Nothing else can add a
@@ -206,7 +347,7 @@ impl Profile {
 
     /// Loads a profile by path (`./my.toml`) or by name (`unyt-1.0`).
     ///
-    /// A name is looked up in the `profiles/` directory under [`find_home`].
+    /// A name is looked up in the `profiles/` directory of each of [`places`].
     pub fn resolve(name_or_path: &str) -> Result<Self, ProfileError> {
         Self::load(&Self::locate(name_or_path)?)
     }
@@ -216,21 +357,23 @@ impl Profile {
         if name_or_path.contains(std::path::MAIN_SEPARATOR) || name_or_path.ends_with(".toml") {
             return Ok(name_or_path.into());
         }
-        let Some(home) = find_home() else {
-            return Err(ProfileError::NotFound {
-                name: name_or_path.to_owned(),
-                searched: "no `profiles` directory here or above; set HCTK_HOME or pass a path"
-                    .to_owned(),
-            });
-        };
-        let path = home.join("profiles").join(format!("{name_or_path}.toml"));
-        if !path.is_file() {
-            return Err(ProfileError::NotFound {
-                name: name_or_path.to_owned(),
-                searched: format!("{} does not exist", path.display()),
-            });
+        places::find(&places()?, name_or_path)
+    }
+
+    /// How to name this profile to a program that somebody else starts, from another
+    /// directory: by its absolute path.
+    ///
+    /// One that came with this program keeps its name. The path of such a file can change
+    /// when the program is updated, and the other program finds its own copy.
+    pub fn portable_name(name_or_path: &str) -> Result<String, ProfileError> {
+        let path = Self::locate(name_or_path)?;
+        if places::shipped(&path) {
+            return Ok(name_or_path.to_owned());
         }
-        Ok(path)
+        let absolute = std::fs::canonicalize(&path);
+        absolute
+            .map(|path| path.display().to_string())
+            .map_err(|source| ProfileError::Read { path, source })
     }
 
     pub fn name(&self) -> &str {
@@ -309,8 +452,21 @@ impl Profile {
                     found: unyt.link_base.clone(),
                 });
             }
+            for hash in &unyt.live_dna_hashes {
+                holo_hash_text("unyt.live_dna_hashes", hash, "uhC0k")?;
+            }
             match &unyt.dna_hash {
-                Some(hash) => holo_hash_text("unyt.dna_hash", hash, "uhC0k")?,
+                Some(hash) => {
+                    holo_hash_text("unyt.dna_hash", hash, "uhC0k")?;
+                    if environment != Environment::Live && unyt.is_live_network(hash) {
+                        return Err(invalid(
+                            "unyt.dna_hash",
+                            &format!(
+                                "a {environment} profile cannot use the DNA hash of a live network"
+                            ),
+                        ));
+                    }
+                }
                 None if environment != Environment::Sandbox => {
                     return Err(invalid(
                         "unyt.dna_hash",
@@ -370,10 +526,19 @@ pub fn forbidden(zome: &str, function: &str, write: bool) -> Option<&'static str
     if zome != UNYT_ZOME {
         return None;
     }
-    if UNYT_NEVER.contains(&function) {
+    if UNYT_SPENDS.contains(&function) {
         return Some("it can spend or sign for the agent, which only the Unyt app may do");
     }
-    write.then_some("nothing here may write to Unyt. Use the Unyt app")
+    if write {
+        return Some("nothing here may write to Unyt. Use the Unyt app");
+    }
+    if !UNYT_READS.contains(&function) {
+        return Some(
+            "it is not one of the reviewed reads of Unyt's `transactor` zome, and anything \
+             else may change the chain. Use the Unyt app",
+        );
+    }
+    None
 }
 
 fn check_functions(
@@ -398,18 +563,6 @@ fn check_functions(
         }
     }
     Ok(())
-}
-
-/// The directory that holds `profiles/` and the built index: `HCTK_HOME` if it
-/// is set, otherwise the nearest directory at or above the current one.
-pub fn find_home() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("HCTK_HOME").filter(|v| !v.is_empty()) {
-        return Some(home.into());
-    }
-    let cwd = std::env::current_dir().ok()?;
-    cwd.ancestors()
-        .find(|dir| dir.join("profiles").is_dir())
-        .map(Path::to_owned)
 }
 
 fn invalid(field: &str, reason: &str) -> ProfileError {
@@ -484,7 +637,7 @@ mod tests {
     use super::*;
 
     const BASE: &str = include_str!("../../../profiles/unyt-1.0.toml");
-    const CANDIDATE: &str = include_str!("../../../profiles/holochain-0.7.3.toml");
+    const SECONDARY: &str = include_str!("../../../profiles/holochain-0.7.2.toml");
     const DNA: &str = "uhC0kA2HVDi-ANZP1D1H6cNSZTmdKwVEXba0Aa6DtW2f0NtknqBNw";
 
     fn with(environment: &str, link_base: &str, dna: bool) -> Result<Profile, ProfileError> {
@@ -504,19 +657,89 @@ mod tests {
     }
 
     #[test]
+    fn every_reviewed_unyt_read_loads_and_nothing_else_does() {
+        let with = |function: &str| {
+            let reads = format!("[grant.functions]\ntransactor = [\"{function}\"]\n\n[limits]");
+            let start = BASE.find("[grant.functions]").unwrap();
+            let end = BASE.find("[limits]").unwrap();
+            format!(
+                "{}{reads}{}",
+                &BASE[..start],
+                &BASE[end + "[limits]".len()..]
+            )
+        };
+        for read in UNYT_READS {
+            Profile::parse(&with(read)).unwrap_or_else(|e| panic!("{read}: {e}"));
+        }
+        // Each of these changes the chain, and the old denylist let them pass as reads.
+        for write in [
+            "create_accept",
+            "create_commit_to_proposal",
+            "accept_paying_parked_invoice",
+            "create_parked_link",
+            "close_agent_chain",
+            "create_reject",
+            "a_function_unyt_adds_next_year",
+        ] {
+            let error = Profile::parse(&with(write)).unwrap_err().to_string();
+            assert!(
+                error.contains("not one of the reviewed reads"),
+                "{write}: {error}"
+            );
+        }
+        // The shipped grants are exactly the allowlist.
+        let shipped = &Profile::parse(BASE).unwrap().grant.unwrap().functions["transactor"];
+        let mut sorted = shipped.clone();
+        sorted.sort();
+        assert_eq!(sorted, UNYT_READS);
+        // Every function that spends is among the refused ones.
+        for function in UNYT_SPENDS {
+            assert!(UNYT_REFUSED.contains(&function), "{function}");
+        }
+        // Another zome is the profile's own business.
+        assert!(forbidden("notes", "create_accept", false).is_none());
+    }
+
+    #[test]
+    fn a_rehearsal_profile_refuses_the_hash_of_a_live_network() {
+        let text = |environment: &str, live: &str| {
+            BASE.replace("\"sandbox\"", &format!("\"{environment}\""))
+                .replace(
+                    "link_base = \"unyt-app-dev://\"",
+                    &format!(
+                        "dna_hash = \"{DNA}\"\nlink_base = \"{}\"\nlive_dna_hashes = [{live}]",
+                        match environment {
+                            "live" => "https://link.unyt.co",
+                            _ => "https://link.unyt.dev",
+                        }
+                    ),
+                )
+        };
+        let live = format!("\"{DNA}\"");
+        let error = Profile::parse(&text("rehearsal", &live))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("live network"), "{error}");
+        // The list is for refusing, so the live profile itself may name its own network.
+        Profile::parse(&text("live", &live)).unwrap();
+        Profile::parse(&text("rehearsal", "")).unwrap();
+        assert!(Profile::parse(&text("rehearsal", "\"uhC0kshort\"")).is_err());
+    }
+
+    #[test]
     fn shipped_profiles_load_and_share_the_library_line() {
         let base = Profile::parse(BASE).unwrap();
-        let candidate = Profile::parse(CANDIDATE).unwrap();
-        assert_eq!(base.profile.holochain, "0.7.2");
-        assert_eq!(candidate.profile.holochain, "0.7.3");
-        assert_eq!(base.library.hdk, candidate.library.hdk);
-        assert_eq!(base.library.unyt_app, candidate.library.unyt_app);
+        let secondary = Profile::parse(SECONDARY).unwrap();
+        assert_eq!(base.profile.holochain, "0.7.3");
+        assert_eq!(secondary.profile.holochain, "0.7.2");
+        assert_eq!(base.library.hdk, secondary.library.hdk);
+        assert_eq!(base.library.unyt_app, secondary.library.unyt_app);
         assert_eq!(base.environment(), Environment::Sandbox);
     }
 
     #[test]
     fn shipped_grants_hold_reads_only() {
-        for text in [BASE, CANDIDATE] {
+        for text in [BASE, SECONDARY] {
             let grant = Profile::parse(text).unwrap().grant.unwrap();
             let functions = &grant.functions["transactor"];
             assert_eq!((grant.functions.len(), functions.len()), (1, 18));
@@ -609,7 +832,7 @@ mod tests {
             let error = grant(writes).unwrap_err().to_string();
             assert!(error.contains(reason), "{writes}: {error}");
         }
-        for never in UNYT_NEVER {
+        for never in UNYT_SPENDS {
             let text = BASE.replacen("\"whoami\"", &format!("\"{never}\""), 1);
             assert!(Profile::parse(&text).is_err(), "{never} passed as a read");
         }
@@ -635,8 +858,8 @@ mod tests {
     #[test]
     fn bad_values_are_refused() {
         for (from, to) in [
-            ("holochain = \"0.7.2\"", "holochain = \"^0.7\""),
-            ("hc = \"0.7.2\"", "hc = \"0.7.2-rc.1\""),
+            ("holochain = \"0.7.3\"", "holochain = \"^0.7\""),
+            ("hc = \"0.7.3\"", "hc = \"0.7.3-rc.1\""),
             ("\"sandbox\"", "\"staging\""),
             ("[limits]", "[limits]\nunknown = 1"),
             ("[limits]", "[limits]\napproval_seconds = 0"),

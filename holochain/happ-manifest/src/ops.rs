@@ -11,11 +11,18 @@ use std::time::Duration;
 
 const LOCAL: Duration = Duration::from_secs(10);
 
+/// Finds the `hctk-mcp` program.
+pub type FindServer = fn() -> Result<PathBuf, ToolError>;
+
 /// Adds the operations that work on files. `profile` is what the person passed as
-/// `--profile`, and goes into the client configuration.
-pub fn register_files(registry: &mut Registry, profile: String) -> Result<(), ToolError> {
+/// `--profile`, and goes into the client configuration with the path of the server.
+pub fn register_files(
+    registry: &mut Registry,
+    profile: String,
+    server: FindServer,
+) -> Result<(), ToolError> {
     registry.register(Check)?;
-    registry.register(Build(profile))
+    registry.register(Build { profile, server })
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -99,7 +106,10 @@ impl Operation for Check {
 
 /// It has [`Effect::Write`] because it writes files where it is told to, which no
 /// assistant should be able to ask for.
-struct Build(String);
+struct Build {
+    profile: String,
+    server: FindServer,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -140,8 +150,10 @@ impl Operation for Build {
     async fn run(&self, cx: &Ctx, input: BuildIn) -> Result<BuildOut, ToolError> {
         let bundle = Bundle::from_manifest(Path::new(&input.manifest))?;
         bundle.check_profile(cx)?;
-        let profile = Profile::locate(&self.0)?;
-        let [path, client_config] = bundle.save(cx, Path::new(&input.out), &profile)?;
+        let profile = Profile::portable_name(&self.profile)?;
+        let server = (self.server)()?;
+        let out = Path::new(&input.out);
+        let [path, client_config] = bundle.save(cx, out, &profile, &server)?;
         Ok(BuildOut {
             bundle: path,
             sha256: bundle.sha256().to_owned(),

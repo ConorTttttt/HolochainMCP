@@ -1,4 +1,4 @@
-//! Checks that need the whole dependency graph.
+//! Checks that need the whole dependency graph. `sources` has the ones that read files.
 
 use anyhow::{ensure, Context, Result};
 use hctk_docs_index::pins;
@@ -17,6 +17,21 @@ const GUARDED: [(&str, &str, &[&str]); 2] = [
     ),
     ("hctk-approval", "execute", &["hctk"]),
 ];
+
+/// The programs that people install.
+pub const SHIPPED: [&str; 2] = ["hctk", "hctk-mcp"];
+
+/// Test code that starts conductors and signs transactions. No shipped program may
+/// contain it.
+const TEST_ONLY: [&str; 4] = [
+    "hctk-lab",
+    "hctk-unyt-network",
+    "hctk-e2e",
+    "hctk-test-harness",
+];
+
+/// A crate and its features, for `cargo tree`.
+const FEATURES: &str = "{p}|{f}";
 
 /// Two versions of any of these compile, then fail at run time.
 const SINGLE: [&str; 5] = [
@@ -39,6 +54,13 @@ pub fn check(root: &Path) -> Result<()> {
     problems.extend(check_folders(&metadata, root)?);
     problems.extend(check_profiles(&metadata, root)?);
     problems.extend(check_server(root)?);
+    for program in SHIPPED {
+        problems.extend(shipped_problems(
+            program,
+            &tree(root, program, FEATURES, &[])?,
+        )?);
+    }
+    problems.extend(crate::sources::check(root)?);
     ensure!(problems.is_empty(), "{}", problems.join("\n"));
     println!("pins and dependency rules hold");
     Ok(())
@@ -142,17 +164,34 @@ fn check_folders(metadata: &Value, root: &Path) -> Result<Vec<String>> {
     Ok(problems)
 }
 
-/// The features that the server really gets. The rule above reads only what each
-/// manifest asks for, and one feature can also turn on another.
-fn check_server(root: &Path) -> Result<Vec<String>> {
+/// Everything that goes into a program, one crate to a line. Development dependencies are
+/// left out.
+pub fn tree(root: &Path, program: &str, format: &str, more: &[&str]) -> Result<String> {
     let output = Command::new(env!("CARGO"))
-        .args(["tree", "--locked", "-p", "hctk-mcp", "-e", "normal,build"])
-        .args(["--prefix", "none", "--format", "{p}|{f}"])
+        .args(["tree", "--locked", "-p", program, "-e", "normal,build"])
+        .args(["--prefix", "none", "--format", format])
+        .args(more)
         .current_dir(root)
         .stderr(std::process::Stdio::inherit())
         .output()?;
     ensure!(output.status.success(), "cargo tree failed");
-    server_problems(&String::from_utf8(output.stdout)?)
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn shipped_problems(program: &str, tree: &str) -> Result<Vec<String>> {
+    let names: Vec<&str> = tree.lines().filter_map(|l| l.split(' ').next()).collect();
+    // As below, this must not pass by finding nothing.
+    ensure!(names.contains(&program), "no tree for {program}");
+    let found = TEST_ONLY.iter().filter(|name| names.contains(name));
+    Ok(found
+        .map(|name| format!("{program} is shipped, and must not contain {name}"))
+        .collect())
+}
+
+/// The features that the server really gets. The rule above reads only what each
+/// manifest asks for, and one feature can also turn on another.
+fn check_server(root: &Path) -> Result<Vec<String>> {
+    server_problems(&tree(root, "hctk-mcp", FEATURES, &[])?)
 }
 
 fn server_problems(tree: &str) -> Result<Vec<String>> {
@@ -196,6 +235,9 @@ fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) 
     if target == "hctk-unyt-types" {
         return matches!(folder, "unyt" | "tests");
     }
+    if target_folder == Some("tests") && folder != "tests" {
+        return false;
+    }
     let library = matches!(folder, "core" | "holochain" | "unyt");
     match target_folder {
         None => !(library && matches!(target, "rmcp" | "clap")),
@@ -209,7 +251,7 @@ fn allowed(name: &str, folder: &str, target: &str, target_folder: Option<&str>) 
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed, check_folders, may_enable, server_problems};
+    use super::{allowed, check_folders, may_enable, server_problems, shipped_problems};
     use serde_json::{json, Value};
     use std::path::Path;
 
@@ -276,6 +318,18 @@ mod tests {
     }
 
     #[test]
+    fn test_code_in_a_shipped_program_is_reported() {
+        let clean = "hctk v0.1.0 (/w/interfaces/bin/hctk)|\nhctk-ops v0.1.0 (/w/core/ops)|";
+        let problems = |tree: &str| shipped_problems("hctk", tree).unwrap().len();
+        assert_eq!(problems(clean), 0);
+        let lab = format!("{clean}\nhctk-lab v0.1.0 (/w/tests/lab)|");
+        assert_eq!(problems(&lab), 1);
+        let both = format!("{lab}\nhctk-unyt-network v0.1.0 (/w/tests/unyt-network)| (*)");
+        assert_eq!(problems(&both), 2);
+        assert!(shipped_problems("hctk-mcp", clean).is_err());
+    }
+
+    #[test]
     fn folder_rules() {
         for (name, folder, target, target_folder, expected) in [
             ("hctk-ops", "core", "hctk-profile", Some("core"), true),
@@ -321,6 +375,16 @@ mod tests {
                 false,
             ),
             ("hctk-e2e", "tests", "hctk-unyt-types", Some("unyt"), true),
+            (
+                "hctk-lab",
+                "tests",
+                "hctk-unyt-network",
+                Some("tests"),
+                true,
+            ),
+            ("hctk", "interfaces", "hctk-lab", Some("tests"), false),
+            ("xtask", "xtask", "hctk-lab", Some("tests"), false),
+            ("hctk-ledger", "unyt", "hctk-lab", Some("tests"), false),
         ] {
             assert_eq!(
                 allowed(name, folder, target, target_folder),

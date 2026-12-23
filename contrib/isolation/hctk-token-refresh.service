@@ -1,0 +1,33 @@
+# Gives hctk a new app token after each start of the conductor, which forgets the old one.
+# It adds no grant and writes nothing to the source chain.
+
+[Unit]
+Description=Refresh the app token of hctk
+After=conductor.service
+# The conductor can take any time to answer, so there is no limit on the attempts.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=hctk
+ExecStart=/usr/local/bin/hctk token refresh 4444 --profile /etc/hctk/profiles/unyt-rehearsal.toml
+TimeoutStartSec=60
+Restart=on-failure
+RestartSec=2
+# 3 is another version or DNA, and 6 a missing grant. Both need a person.
+RestartPreventExitStatus=3 6
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hctk
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=conductor.service

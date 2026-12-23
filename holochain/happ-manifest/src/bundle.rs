@@ -73,12 +73,14 @@ impl Bundle {
         })
     }
 
-    /// Writes the bundle, and a configuration for an MCP client that uses `profile`.
+    /// Writes the bundle, and a configuration for an MCP client that starts `server` with
+    /// `profile`.
     pub(crate) fn save(
         &self,
         cx: &Ctx,
         directory: &Path,
-        profile: &Path,
+        profile: &str,
+        server: &Path,
     ) -> Result<[PathBuf; 2], ToolError> {
         let cannot = |path: &Path, e: std::io::Error| {
             ToolError::invalid_input(format!("cannot write {}: {e}", path.display()))
@@ -102,11 +104,11 @@ impl Bundle {
         });
         // A client starts the server from any directory, so every path is absolute.
         let client = json!({ "mcpServers": { self.server_name(cx): {
-            "command": "hctk-mcp",
+            "command": server,
             "args": [
                 "serve", "happ",
                 "--bundle", absolute(directory)?,
-                "--profile", absolute(profile)?,
+                "--profile", profile,
             ],
         }}});
         for (path, content) in paths.iter().zip([stored, client]) {

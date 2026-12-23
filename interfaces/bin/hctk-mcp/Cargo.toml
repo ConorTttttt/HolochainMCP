@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true, features = ["derive"] }
+hctk-agreement-kit.workspace = true
 # Never with the execute feature; `cargo xtask check-pins` refuses it.
 hctk-approval.workspace = true
 hctk-auditor.workspace = true
@@ -22,6 +23,7 @@ hctk-happ-manifest.workspace = true
 hctk-ledger.workspace = true
 hctk-mcp-host.workspace = true
 hctk-ops.workspace = true
+hctk-payment-draft.workspace = true
 hctk-profile.workspace = true
 hctk-runtime.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }

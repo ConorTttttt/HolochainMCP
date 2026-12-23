@@ -14,6 +14,7 @@ anyhow.workspace = true
 clap = { workspace = true, features = ["derive"] }
 hctk-docs-index = { workspace = true, features = ["build"] }
 hctk-profile.workspace = true
+proc-macro2.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 toml.workspace = true

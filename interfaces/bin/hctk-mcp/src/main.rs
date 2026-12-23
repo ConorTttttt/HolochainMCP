@@ -41,6 +41,8 @@ enum Server {
     Runtime(RuntimeArgs),
     /// One agent's Unyt balance and history, checked and explained. Read only
     Unyt(UnytArgs),
+    /// Check and run Smart Agreement templates from one directory. Needs no network
+    Agreements(AgreementArgs),
     /// The tools of one hApp, from a bundle that `hctk happ build` made. A write tool only
     /// prepares an approval
     Happ(HappArgs),
@@ -51,7 +53,7 @@ struct DocsArgs {
     /// Version and environment profile
     #[arg(long, env = "HCTK_PROFILE", default_value = DEFAULT_PROFILE, value_name = "NAME|PATH")]
     profile: String,
-    /// Documentation index, if not in the hctk checkout
+    /// Documentation index, if not in the default place
     #[arg(long, env = "HCTK_DOCS_INDEX", value_name = "PATH")]
     index: Option<PathBuf>,
 }
@@ -77,6 +79,16 @@ struct UnytArgs {
 }
 
 #[derive(Args)]
+struct AgreementArgs {
+    /// Version and environment profile
+    #[arg(long, env = "HCTK_PROFILE", default_value = DEFAULT_PROFILE, value_name = "NAME|PATH")]
+    profile: String,
+    /// The directory of templates, one directory each, as in Unyt's smart_agreement_library
+    #[arg(long, env = "HCTK_TEMPLATES", value_name = "DIR")]
+    templates: PathBuf,
+}
+
+#[derive(Args)]
 struct HappArgs {
     #[command(flatten)]
     runtime: RuntimeArgs,
@@ -99,6 +111,7 @@ async fn main() -> ExitCode {
         Server::Docs(args) => ("docs", docs(args)),
         Server::Runtime(args) => ("runtime", runtime(args)),
         Server::Unyt(args) => ("unyt", unyt(args)),
+        Server::Agreements(args) => ("agreements", agreements(args)),
         Server::Happ(args) => ("happ", happ(args).await),
     };
     let (registry, cx, name) = match ready {
@@ -173,7 +186,23 @@ fn unyt(args: UnytArgs) -> Result<Ready, ToolError> {
     source.check(&cx)?;
     let mut registry = Registry::new();
     hctk_ledger::register(&mut registry, source.clone())?;
-    hctk_auditor::register(&mut registry, source)?;
+    hctk_auditor::register(&mut registry, source.clone())?;
+    // Prepares a link only. A live profile allows it with `allow_drafts = true`.
+    hctk_payment_draft::register(&mut registry, source)?;
+    Ready::new(registry, cx)
+}
+
+/// Reads no network and holds no credential: the profile only names the engine.
+fn agreements(args: AgreementArgs) -> Result<Ready, ToolError> {
+    let cx = Ctx::new(Profile::resolve(&args.profile)?);
+    if !args.templates.is_dir() {
+        return Err(ToolError::invalid_input(format!(
+            "{} is not a directory of templates",
+            args.templates.display()
+        )));
+    }
+    let mut registry = Registry::new();
+    hctk_agreement_kit::register(&mut registry, Some(args.templates))?;
     Ready::new(registry, cx)
 }
 

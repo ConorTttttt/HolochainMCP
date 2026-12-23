@@ -3,12 +3,12 @@
 [profile]
 name = "fixture"
 environment = "sandbox"
-holochain = "0.7.2"
+holochain = "0.7.3"
 holochain_client = "0.9.1"
 rave_engine = "0.16.0"
 
 [toolchain]
-hc = "0.7.2"
+hc = "0.7.3"
 lair_keystore = "0.9.0"
 rustc = "1.95.0"
 

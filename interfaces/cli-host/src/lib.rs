@@ -284,9 +284,11 @@ pub fn failure(error: &ToolError, json: bool) -> Outcome {
     let (stdout, stderr) = if json {
         (format!("{}\n", error.to_json()), String::new())
     } else {
-        let mut text = format!("error: {} ({})\n", error.message, error.code);
+        // A message can quote a file that somebody else wrote.
+        let shown = |text: &str| text.lines().map(visible).collect::<Vec<_>>().join("\n");
+        let mut text = format!("error: {} ({})\n", shown(&error.message), error.code);
         if let Some(hint) = &error.hint {
-            text.push_str(&format!("hint: {hint}\n"));
+            text.push_str(&format!("hint: {}\n", shown(hint)));
         }
         (String::new(), text)
     };

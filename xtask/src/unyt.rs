@@ -1,8 +1,8 @@
 //! Fetches the Unyt files that the tests run. None of them is committed: the hApp and
 //! `unyt_cli` are under FSL-1.1, and the tests only run them.
 
-use crate::index::{cargo_home, export, git_checkout, run};
 use anyhow::{ensure, Context, Result};
+use hctk_docs_index::build::{cargo_home, export, git_checkout, run};
 use hctk_profile::{Profile, DEFAULT_PROFILE};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;
@@ -70,6 +70,26 @@ pub fn fetch(root: &Path) -> Result<()> {
     )?;
     println!("{}: hApp, unyt_cli and templates", to.display());
     Ok(())
+}
+
+/// Checks what [`fetch`] left, without the network. Someone can have edited a file since.
+pub fn verify(root: &Path) -> Result<String> {
+    let from = root.join(".hctk/unyt");
+    let again = "run `cargo xtask unyt fetch`";
+    for (_, name, expected) in FILES {
+        let path = from.join(name);
+        let found = digest(&path).with_context(|| format!("{name} is missing: {again}"))?;
+        ensure!(
+            found == expected,
+            "{} has SHA-256 {found}, not {expected}: {again}",
+            path.display()
+        );
+    }
+    for template in TEMPLATES {
+        let code = from.join(template).join("execution_code.rhai");
+        ensure!(code.is_file(), "{} is missing: {again}", code.display());
+    }
+    Ok(format!("{} are the pinned ones", from.display()))
 }
 
 fn digest(path: &Path) -> Result<String> {

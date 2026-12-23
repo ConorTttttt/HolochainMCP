@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 clap.workspace = true
+hctk-agreement-kit.workspace = true
 # Uses approvals up. `hctk-mcp` must never enable it.
 hctk-approval = { workspace = true, features = ["execute"] }
 hctk-auditor.workspace = true
@@ -19,10 +20,12 @@ hctk-cli-host.workspace = true
 hctk-compat.workspace = true
 # The admin half is for people. `hctk-mcp` must never enable it.
 hctk-conductor-client = { workspace = true, features = ["admin"] }
-hctk-docs-index.workspace = true
+# Builds the index. The servers only read it.
+hctk-docs-index = { workspace = true, features = ["build"] }
 hctk-happ-manifest.workspace = true
 hctk-ledger.workspace = true
 hctk-ops.workspace = true
+hctk-payment-draft.workspace = true
 hctk-profile.workspace = true
 hctk-runtime.workspace = true
 holochain_client.workspace = true

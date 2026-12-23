@@ -2,10 +2,14 @@
 //!
 //! Each test runs its own sandbox conductor. Run them inside `nix develop`.
 
+use base64::prelude::{Engine, BASE64_STANDARD};
 use hctk_conductor_client::AppClient;
 use hctk_e2e::{Setup, TIMEOUT, ZOME};
 use hctk_ops::{Effect, ErrorCode, Retry};
+use holochain_client::{AppWebsocket, ClientAgentSigner};
+use holochain_zome_types::prelude::GrantConstraint;
 use serde_json::json;
+use std::net::Ipv4Addr;
 use std::os::unix::fs::PermissionsExt;
 
 /// The listed read works and the unlisted write does not, through the command
@@ -146,4 +150,37 @@ async fn nothing_is_granted_on_a_closed_chain() {
     assert_eq!(refused.json()["code"], "POLICY_DENIED");
     assert!(!setup.credentials.exists());
     assert_eq!(setup.chain().await, closed);
+}
+
+/// A gap in the conductor, and not a boundary of ours: this one app request commits a
+/// record with the app token alone. `cargo xtask check-pins` keeps the request out of
+/// shipped code, and the credentials file must stay out of an assistant's reach.
+///
+/// If this fails because the chain did not grow, Holochain has closed the gap. Then
+/// change the assertion, and section 2 of the Phase 1 plan with it.
+#[tokio::test]
+async fn the_app_token_alone_still_commits_a_direct_signal_grant() {
+    let setup = Setup::start().await;
+    let created = setup.admin_command(["grant", "create"]);
+    assert_eq!(created.exit_code, 0, "{}", created.stdout);
+    let stored = setup.stored();
+    let token = BASE64_STANDARD
+        .decode(stored["app_token"].as_str().unwrap())
+        .unwrap();
+    let before = setup.chain().await;
+
+    let port = u16::try_from(stored["app_port"].as_u64().unwrap()).unwrap();
+    // It holds no key at all.
+    let signer = ClientAgentSigner::default();
+    let app = AppWebsocket::connect((Ipv4Addr::LOCALHOST, port), token, signer.into(), None)
+        .await
+        .unwrap();
+    let cell = setup.load().cell_id().clone();
+    let answer = app
+        .grant_direct_signal_capability(cell, "hctk-e2e".into(), GrantConstraint::Unrestricted)
+        .await;
+    let grown = setup.chain().await.length - before.length;
+    println!("GrantDirectSignalCapability: {answer:?}, chain grew by {grown}");
+    assert!(answer.is_ok(), "the conductor refused it: {answer:?}");
+    assert_eq!(grown, 1, "the chain did not grow by one record");
 }

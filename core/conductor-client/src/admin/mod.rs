@@ -7,4 +7,4 @@ mod write_key;
 
 pub use client::{AdminClient, ChainState};
 pub use ops::register;
-pub use write_key::{default_write_path, AskPassphrase, WriteKey};
+pub use write_key::{default_write_path, AskPassphrase, BundlePin, PinBundle, WriteKey};

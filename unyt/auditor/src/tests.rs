@@ -1,5 +1,8 @@
 //! Edits the recorded exchange in `fixtures/unyt`, one rule at a time.
 
+mod recorded;
+mod synthetic;
+
 use crate::{audit, Kind, Report};
 use hctk_ledger::Book;
 use serde_json::{json, Value};
@@ -52,7 +55,9 @@ fn charge(book: &mut Value, fee: &str, balance: &str) {
 fn an_untouched_recording_has_no_findings() {
     let report = audited(recorded());
     assert_eq!(report.findings, []);
-    assert_eq!(report.not_checked, Vec::<String>::new());
+    // It is in format 1, so nobody can tell whether a record is missing from it.
+    assert_eq!(report.not_checked.len(), 1);
+    assert!(report.not_checked[0].contains("format 1"));
     assert!(report.complete && report.transactions_checked >= 2);
 }
 
@@ -192,6 +197,22 @@ fn paying_the_fees_owed_moves_only_them() {
     };
     let report = with(paid.clone(), spend(&agreement, "-10.1", json!({})));
     assert_eq!(report.findings, []);
+
+    // Paid by hand, it leaves the balance, and the fee is still owed. That is how Unyt
+    // does it; see `parked_spend_and_run/alice.json`.
+    let report = with(
+        paid.clone(),
+        spend(&agreement, "-10.2", json!({ "0": "0.1" })),
+    );
+    assert_eq!(report.findings, []);
+    // Both at once is neither.
+    let report = with(paid.clone(), spend(&agreement, "-10.2", json!({})));
+    assert_eq!(kinds(&report), [Kind::BrokenBalance]);
+    // Unyt never collects a part.
+    let mut part = paid.clone();
+    part["amount"] = json!({ "0": "0.04" });
+    let report = with(part, spend(&agreement, "-10.1", json!({ "0": "0.06" })));
+    assert_ne!(report.findings, []);
 
     // The same amount to any other agreement leaves the balance, and costs a fee.
     let mut other = paid;

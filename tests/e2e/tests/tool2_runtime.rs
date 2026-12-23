@@ -3,7 +3,7 @@
 //! Each sandbox test runs its own conductor. Run them inside `nix develop`.
 
 use base64::prelude::{Engine, BASE64_STANDARD};
-use hctk_e2e::{hctk, hctk_mcp, root, CliOutput, McpClient, Setup, ZOME};
+use hctk_e2e::{hctk, hctk_mcp, installed, program, root, CliOutput, McpClient, Setup, ZOME};
 use holo_hash::{AgentPubKey, DnaHash};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
@@ -59,7 +59,12 @@ fn both(setup: &Setup, mcp: &mut McpClient, operation: &str, input: Value) -> Re
             Ok(value) | Err(value) => value.clone(),
         };
         setup.assert_hides_secrets(&value.to_string());
-        assert_eq!(over_cli.exit_code == 0, over_mcp.is_ok(), "{operation}");
+        assert_eq!(
+            over_cli.exit_code == 0,
+            over_mcp.is_ok(),
+            "{operation}:\n{}\n{value}",
+            over_cli.stdout
+        );
         if over_cli.json() == value {
             let named = if over_mcp.is_ok() {
                 &value
@@ -249,6 +254,99 @@ async fn the_server_survives_a_conductor_restart() {
     // The old token is no longer in the file, so check the earlier copy too.
     assert!(!log.contains(before["app_token"].as_str().unwrap()));
     assert!(!log.contains(before["cap_secret"].as_str().unwrap()));
+}
+
+/// Runs the very command line of the systemd unit, in as bare an environment as the unit has.
+/// Nobody else does anything: no call fails first, and the server is not touched.
+#[tokio::test]
+async fn the_refresh_unit_alone_restores_a_connected_client() {
+    const UNIT: &str = include_str!("../../../contrib/isolation/hctk-token-refresh.service");
+    let mut setup = Setup::start().await;
+    let home = setup.sandbox.path().join("home");
+    setup.credentials = home.join(".local/state/hctk/sandbox/fixture.json");
+    let created = setup.admin_command(["grant", "create"]);
+    assert_eq!(created.exit_code, 0, "{}", created.stdout);
+    let profile = setup.profile.to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let mut command = installed("hctk", "/".as_ref(), &home);
+        CliOutput::of(command.args(arguments))
+    };
+    let status = || {
+        let output = run(&["status", "--json", "--profile", &profile]);
+        assert_eq!(output.exit_code, 0, "{}", output.stdout);
+        output.json()["result"]["profiles"][0].clone()
+    };
+
+    // The server finds the credentials in its user's own place too.
+    let mut server = installed("hctk-mcp", "/".as_ref(), &home);
+    let mut mcp = McpClient::launch(server.args(["serve", "runtime", "--profile", &profile]));
+    let ping = || call("ping_read", Value::Null);
+    mcp.call("runtime_call", ping()).unwrap();
+    let before = setup.chain().await;
+    let ready = status();
+    assert_eq!(ready["token"], "accepted", "{ready}");
+    assert_eq!(ready["agent"], setup.stored()["agent"], "{ready}");
+
+    setup.sandbox.stop().unwrap();
+    assert_eq!(status()["token"], "conductor_unavailable");
+    setup.sandbox.resume().await.unwrap();
+    assert_eq!(status()["token"], "rejected");
+
+    let line = UNIT.lines().find_map(|l| l.strip_prefix("ExecStart="));
+    let port = setup.sandbox.admin_port().to_string();
+    let words = line.unwrap().split(' ').map(|word| match word {
+        "4444" => port.as_str(),
+        "/etc/hctk/profiles/unyt-rehearsal.toml" => &profile,
+        word => word,
+    });
+    let words: Vec<&str> = words.collect();
+    assert_eq!(words[0], "/usr/local/bin/hctk");
+    assert!(words.contains(&port.as_str()) && words.contains(&profile.as_str()));
+    let refreshed = run(&words[1..]);
+    assert_eq!(refreshed.exit_code, 0, "{}", refreshed.stderr);
+    setup.assert_no_secrets(&refreshed);
+
+    let pong = mcp.call("runtime_call", ping()).unwrap();
+    assert_eq!(pong["result"]["untrusted_output"], "pong");
+    assert_eq!(status()["token"], "accepted");
+    assert_eq!(setup.chain().await, before, "the chain grew");
+    assert_eq!(setup.grants().await, 1);
+    let (clean, log) = mcp.close_with_log();
+    assert!(clean, "{log}");
+    setup.assert_hides_secrets(&log);
+}
+
+/// Nothing here is isolated, so an assistant could do all of it, as `hctk doctor` must say.
+#[tokio::test]
+async fn doctor_finds_every_boundary_open_on_an_unprotected_machine() {
+    let setup = granted().await;
+    let before = (setup.stored(), setup.chain().await);
+    let state = setup.credentials.parent().unwrap();
+    let listed = || std::fs::read_dir(state).unwrap().count();
+    let files = listed();
+    let sudo = format!("{} serve runtime", program("hctk-mcp").display());
+    let port = setup.sandbox.admin_port().to_string();
+    let arguments = [
+        "doctor",
+        "--admin-port",
+        &port,
+        "--state",
+        state.to_str().unwrap(),
+        "--sudo-command",
+        &sudo,
+    ];
+    let output = setup.hctk(&arguments);
+    assert_eq!(output.exit_code, 6, "{}", output.stdout);
+    setup.assert_no_secrets(&output);
+    let error = output.json();
+    assert_eq!(error["code"], "POLICY_DENIED");
+    let attempts = error["context"]["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 4);
+    for attempt in attempts {
+        assert_eq!(attempt["boundary"], "open", "{attempt}");
+    }
+    assert_eq!((setup.stored(), setup.chain().await), before);
+    assert_eq!(listed(), files, "it left a file behind");
 }
 
 /// Nothing listens on the port in these files, so a refusal comes before connecting.

@@ -1,0 +1,21 @@
+[package]
+name = "hctk-payment-draft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Unyt app links that open a filled-in payment form. Nothing here can spend"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+hctk-ledger.workspace = true
+hctk-ops.workspace = true
+hctk-profile.workspace = true
+holo_hash.workspace = true
+holochain_zome_types.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

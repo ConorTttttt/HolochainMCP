@@ -1,0 +1,20 @@
+# Closes the conductor's admin port to every user but two. The admin port asks for no
+# password, and whoever opens it can grant themselves anything.
+#
+# This is /etc/hctk/isolation.nft in docs/isolation.md. It has a table of its own, and
+# changes no other. Never add `flush ruleset`: that removes the rules of Docker and ufw.
+
+# Creating it first means that deleting it cannot fail. Loading this file again then
+# replaces the table in one step.
+table inet hctk_isolation
+delete table inet hctk_isolation
+
+define admin_port = 4444
+define allowed = { "hctk", "conductor" }
+
+table inet hctk_isolation {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname "lo" tcp dport $admin_port meta skuid != $allowed counter reject with tcp reset
+	}
+}

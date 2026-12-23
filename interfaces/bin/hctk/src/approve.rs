@@ -1,7 +1,7 @@
 //! `hctk approve`: the only place that sends a write.
 
 use async_trait::async_trait;
-use hctk_approval::{sha256, Approval, State, Store};
+use hctk_approval::{sha256, Approval, Chain, State, Store};
 use hctk_cli_host::visible;
 use hctk_conductor_client::admin::{default_write_path, AskPassphrase, WriteKey};
 use hctk_conductor_client::{AppClient, Session};
@@ -79,6 +79,23 @@ impl Operation for Approve {
             None => default_write_path(cx)?,
         };
         let key = WriteKey::load(&path, cx, &reader)?;
+        // Before the passphrase. The digests in a record have no key, so a forged one can be
+        // perfectly consistent, and only this says which bundles a person chose.
+        if !key.pins(bundle.sha256()) {
+            return Err(ToolError::new(
+                ErrorCode::PolicyDenied,
+                format!(
+                    "the write key was not made for the bundle in {} (SHA-256 {}), so nothing \
+                     was sent",
+                    bundle.directory().display(),
+                    bundle.sha256()
+                ),
+            )
+            .with_hint(
+                "If you built this bundle and trust it, run `hctk grant create_write` with \
+                 --replace, and --bundle for each bundle that you use.",
+            ));
+        }
         let granted = key.functions().get(tool.zome());
         if !granted.is_some_and(|functions| functions.iter().any(|f| f == tool.function())) {
             return Err(ToolError::new(
@@ -95,11 +112,16 @@ impl Operation for Approve {
             ));
         }
 
-        let passphrase = self.0.ask(&review(&shown), false).await?;
-        let writer = key.unlock(reader, &passphrase)?;
+        let passphrase = self
+            .0
+            .ask(&review(&shown, bundle.directory()), false)
+            .await?;
+        let (writer, receipt_key) = key.unlock(reader, &passphrase)?;
         // Before the claim, so that a conductor that is down does not use it up.
         let app = AppClient::connect(&writer, CONNECT).await?;
-        let claim = store.claim(&shown, &prepared.encoded)?;
+        let receipts = store.open_receipts(receipt_key)?;
+        eprintln!("{}", summary(receipts.chain()));
+        let claim = store.claim(&shown, &prepared.encoded, receipts)?;
 
         let payload = ExternIO::from(prepared.encoded);
         let sent = app
@@ -187,9 +209,24 @@ fn matching(shown: &Approval) -> Result<(Bundle, Tool, Prepared), ToolError> {
     Ok((bundle, tool, prepared))
 }
 
+/// What a person can compare with their own memory. Receipts that are missing from the end
+/// leave no other trace.
+fn summary(chain: &Chain) -> String {
+    match chain.last() {
+        None => "Receipts: none yet for this write key.".to_owned(),
+        Some(last) => format!(
+            "Receipts: {}, all valid. The last is for {} ({}), at {}.",
+            chain.len(),
+            visible(&last.approval),
+            visible(&last.tool),
+            visible(&last.at),
+        ),
+    }
+}
+
 /// Everything that a person needs to decide. An assistant may have written the payload,
 /// so nothing in it may move the cursor or hide.
-fn review(shown: &Approval) -> String {
+fn review(shown: &Approval, bundle: &Path) -> String {
     let payload = format!("{:#}", sorted(&shown.payload));
     let payload: Vec<String> = payload
         .lines()
@@ -197,7 +234,8 @@ fn review(shown: &Approval) -> String {
         .collect();
     format!(
         "Approval {}\n  tool:        {}\n  calls:       {}.{}\n  environment: {} (profile {})\n  \
-         DNA:         {}\n  agent:       {}\n  expires:     {}\n  payload SHA-256: {}\n  \
+         DNA:         {}\n  agent:       {}\n  expires:     {}\n  bundle:      {}\n  bundle SHA-256:  {}\n  \
+         payload SHA-256: {}\n  \
          payload:\n{}\n\nThe passphrase sends this write, which stays on the agent's source \
          chain for ever.",
         shown.id,
@@ -209,6 +247,8 @@ fn review(shown: &Approval) -> String {
         shown.dna_hash,
         shown.agent,
         shown.expires_at,
+        visible(&bundle.display().to_string()),
+        shown.bundle_sha256,
         shown.payload_sha256,
         payload.join("\n"),
     )
@@ -244,10 +284,12 @@ mod tests {
             "state": "pending",
         }))
         .unwrap();
-        let text = review(&shown);
+        let text = review(&shown, Path::new("/tmp/b\u{1b}[2K\nundle"));
         assert!(text.contains(&"x".repeat(5000)));
         assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text}");
         assert!(text.contains("\\u{202e}c\\u{200b}\\nd"), "{text}");
+        assert!(text.contains("/tmp/b\\u{1b}[2K\\u{a}undle"), "{text}");
+        assert!(text.contains("bundle SHA-256:  11"), "{text}");
         assert!(text.contains("notes.create_note") && text.contains("later"));
     }
 

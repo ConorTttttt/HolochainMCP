@@ -11,14 +11,17 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+base64.workspace = true
 # Never with the admin feature: `hctk-mcp` links this crate.
 hctk-conductor-client.workspace = true
 hctk-ops.workspace = true
 hctk-profile.workspace = true
 hctk-unyt-types.workspace = true
-holo_hash.workspace = true
+# `hashing` is to check the raw records of a recording against their hashes.
+holo_hash = { workspace = true, features = ["hashing"] }
 holochain_zome_types.workspace = true
 schemars.workspace = true
 # `rc` is for the shared definitions in a recording.
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
+tracing.workspace = true

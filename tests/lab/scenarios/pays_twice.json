@@ -1,0 +1,10 @@
+{
+  "about": "The code allocates each payment twice. Nothing but the network notices.",
+  "agreement": "agreement_rules_1.json",
+  "rounds": [
+    {
+      "spends": [{ "by": "alice", "role": "spender", "amount": { "0": "20" } }],
+      "inputs": { "receiver": "@alice" }
+    }
+  ]
+}

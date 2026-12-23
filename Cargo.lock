@@ -1251,6 +1251,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "clap",
+ "hctk-agreement-kit",
  "hctk-approval",
  "hctk-auditor",
  "hctk-cli-host",
@@ -1260,6 +1261,7 @@ dependencies = [
  "hctk-happ-manifest",
  "hctk-ledger",
  "hctk-ops",
+ "hctk-payment-draft",
  "hctk-profile",
  "hctk-runtime",
  "holochain_client",
@@ -1272,11 +1274,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hctk-agreement-kit"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-unyt-types",
+ "holo_hash",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hctk-approval"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
+ "ed25519-dalek",
  "getrandom 0.3.4",
  "hctk-ops",
  "hctk-profile",
@@ -1294,10 +1313,13 @@ dependencies = [
  "async-trait",
  "hctk-ledger",
  "hctk-ops",
+ "hctk-profile",
  "holo_hash",
+ "holochain_zome_types",
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1321,6 +1343,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1354,6 +1377,7 @@ dependencies = [
 name = "hctk-docs-index"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "hctk-ops",
  "hctk-profile",
@@ -1361,6 +1385,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "syn 2.0.117",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
@@ -1372,18 +1397,19 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "hctk-approval",
  "hctk-conductor-client",
  "hctk-ledger",
  "hctk-ops",
  "hctk-profile",
  "hctk-test-harness",
+ "hctk-unyt-network",
  "hctk-unyt-types",
  "holo_hash",
  "holochain_client",
- "holochain_types",
  "holochain_zome_types",
- "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1409,10 +1435,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hctk-lab"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hctk-agreement-kit",
+ "hctk-ops",
+ "hctk-profile",
+ "hctk-unyt-network",
+ "hctk-unyt-types",
+ "holo_hash",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hctk-ledger"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "hctk-conductor-client",
  "hctk-ops",
  "hctk-profile",
@@ -1422,6 +1465,7 @@ dependencies = [
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1429,6 +1473,7 @@ name = "hctk-mcp"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "hctk-agreement-kit",
  "hctk-approval",
  "hctk-auditor",
  "hctk-compat",
@@ -1438,6 +1483,7 @@ dependencies = [
  "hctk-ledger",
  "hctk-mcp-host",
  "hctk-ops",
+ "hctk-payment-draft",
  "hctk-profile",
  "hctk-runtime",
  "tokio",
@@ -1465,6 +1511,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "hctk-payment-draft"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "hctk-ledger",
+ "hctk-ops",
+ "hctk-profile",
+ "holo_hash",
+ "holochain_zome_types",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1499,6 +1560,22 @@ dependencies = [
  "anyhow",
  "hctk-conductor-client",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "hctk-unyt-network"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hctk-test-harness",
+ "hctk-unyt-types",
+ "holo_hash",
+ "holochain_client",
+ "holochain_types",
+ "holochain_zome_types",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -4811,6 +4888,7 @@ dependencies = [
  "clap",
  "hctk-docs-index",
  "hctk-profile",
+ "proc-macro2",
  "serde_json",
  "sha2 0.10.9",
  "toml 0.9.12+spec-1.1.0",

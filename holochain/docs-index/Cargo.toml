@@ -10,8 +10,8 @@ description = "Offline index of the pinned Holochain and Unyt documentation"
 workspace = true
 
 [features]
-# Source extraction. Used by xtask only, so that the servers never link `syn`.
-build = ["dep:proc-macro2", "dep:syn"]
+# Builds the index. For `hctk` and xtask, so that the servers never link `syn`.
+build = ["dep:anyhow", "dep:proc-macro2", "dep:sha2", "dep:syn"]
 
 [dependencies]
 async-trait.workspace = true
@@ -21,7 +21,9 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+anyhow = { workspace = true, optional = true }
 proc-macro2 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 syn = { workspace = true, optional = true }
 
 [dev-dependencies]

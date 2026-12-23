@@ -1,0 +1,350 @@
+{
+  "format": 2,
+  "agent": "uhCAkLXxjrebW4CcjSDGvxlVsXqCQvCW_ouC6dkDfnSd2EHvtapOW",
+  "ledger": {
+    "balance": {},
+    "carry_forward_units": {},
+    "fees_owed": {},
+    "proposed_balance": {}
+  },
+  "history": [
+    {
+      "id": "uhCkklLXyhcjt1gVmdx6k9CfARNxXdkSCBCoa-pEls_XE29HmLPg1",
+      "tx_type": "Reject",
+      "amount": {
+        "0": "-10",
+        "1": "5"
+      },
+      "fee": {},
+      "counterparty": [
+        "uhCAkqVJKsG8v417JMi3hWhCMA8C0koU-VD_kCOkPmdlTCEZTDAMo"
+      ],
+      "history": [
+        {
+          "id": "uhCkk0k0LXR3au9PuQSsgeymLq6RZAkck9ntcy2So3SphNJay0sa5",
+          "tx_type": "Proposal",
+          "amount": {
+            "0": "-10",
+            "1": "5"
+          },
+          "fee": {
+            "0": "0.1"
+          },
+          "counterparty": [
+            "uhCAkLXxjrebW4CcjSDGvxlVsXqCQvCW_ouC6dkDfnSd2EHvtapOW"
+          ],
+          "history": [],
+          "timestamp": 1797984136942125,
+          "creator": "uhCAkqVJKsG8v417JMi3hWhCMA8C0koU-VD_kCOkPmdlTCEZTDAMo",
+          "details": {
+            "Proposal": {
+              "payload": "None",
+              "ledger": {
+                "balance": {},
+                "carry_forward_units": {},
+                "fees_owed": {},
+                "proposed_balance": {
+                  "0": "-10.1"
+                }
+              },
+              "previous_proposal": null,
+              "global_definition": "uhCkkDxLzzzUcZuEScQLNsREGa6jDz4hEMzX1B1CV2ILcokOKLXLd",
+              "lane_definitions": [
+                "uhCkkaFnUqZ4Za_hKam6Cx5ldgwIPhUTAZmOISGTp6ONVmliyll4G"
+              ]
+            }
+          }
+        }
+      ],
+      "timestamp": 1797984140820605,
+      "creator": "uhCAkLXxjrebW4CcjSDGvxlVsXqCQvCW_ouC6dkDfnSd2EHvtapOW",
+      "details": {
+        "Reject": {
+          "rejected_hash": {
+            "Proposal": [
+              132,
+              41,
+              36,
+              210,
+              77,
+              11,
+              93,
+              29,
+              218,
+              187,
+              211,
+              238,
+              65,
+              43,
+              32,
+              123,
+              41,
+              139,
+              171,
+              164,
+              89,
+              2,
+              71,
+              36,
+              246,
+              123,
+              92,
+              203,
+              100,
+              168,
+              221,
+              42,
+              97,
+              52,
+              150,
+              178,
+              210,
+              198,
+              185
+            ]
+          },
+          "payload": "None",
+          "ledger": {
+            "balance": {},
+            "carry_forward_units": {},
+            "fees_owed": {},
+            "proposed_balance": {}
+          }
+        }
+      }
+    }
+  ],
+  "complete": true,
+  "definitions": {
+    "units": [
+      {
+        "index": 0,
+        "unit_type": {
+          "MonetaryUnit": {
+            "precision": 6,
+            "is_external": false
+          }
+        },
+        "unit_symbol": "ZF",
+        "unit_name": "Fuel",
+        "unit_description": "Base Unit",
+        "unit_color": "#02b4b3"
+      },
+      {
+        "index": 1,
+        "unit_type": {
+          "MonetaryUnit": {
+            "precision": 6,
+            "is_external": false
+          }
+        },
+        "unit_symbol": "SVC",
+        "unit_name": "Service",
+        "unit_description": "A service unit for the tests",
+        "unit_color": "#02b4b3"
+      }
+    ],
+    "lanes": [
+      {
+        "basic_properties": {
+          "id": "uhCkk-AOuJL_YAMFgqNiXnaIOl5Rh8B_oOcggnzUJt5Tt45TiOyvp",
+          "name": "Test lane",
+          "abbreviation": "TL",
+          "description": "A lane for the tests",
+          "url": "",
+          "theme": "",
+          "lane_editors": []
+        },
+        "definition": {
+          "origin_id": "uhCkk-AOuJL_YAMFgqNiXnaIOl5Rh8B_oOcggnzUJt5Tt45TiOyvp",
+          "definition_hash": "uhCkkaFnUqZ4Za_hKam6Cx5ldgwIPhUTAZmOISGTp6ONVmliyll4G",
+          "effective_start_date": 1797984132600695,
+          "expiration_date": 1800576132600695,
+          "rave_agreements": {
+            "credit_limit_adjustment": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso",
+            "bridging_agreement": null,
+            "proof_of_service": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso"
+          },
+          "special_agents": {
+            "bridging_agent": {
+              "pub_key": "uhCAkuNWjcSPScIrG9jfmUB1Pj1O6Ysz1rA1NrdIwlpxHSGW9Bcko",
+              "address_book_data": null
+            },
+            "reserver": null,
+            "ops_accounts": [],
+            "service_infrastructure_account": null,
+            "unit_issuers": {}
+          },
+          "additional_rave_agreements": [],
+          "additional_special_agents": [],
+          "service_units": {
+            "1": "uhCkkPi0fC4m3-xZ4AHuHoaP5i3OTR1Z4gIvkmEs-1JyjUbhiC2fW"
+          }
+        }
+      }
+    ],
+    "global": {
+      "uhCkkDxLzzzUcZuEScQLNsREGa6jDz4hEMzX1B1CV2ILcokOKLXLd": {
+        "lane_def": {
+          "effective_start_date": 1797984132485897,
+          "expiration_date": 1800576132485897,
+          "special_agents": {
+            "bridging_agent": {
+              "pub_key": "uhCAkuNWjcSPScIrG9jfmUB1Pj1O6Ysz1rA1NrdIwlpxHSGW9Bcko",
+              "address_book_data": null
+            },
+            "reserver": null,
+            "ops_accounts": [],
+            "service_infrastructure_account": null,
+            "unit_issuers": {}
+          },
+          "rave_agreements": {
+            "credit_limit_adjustment": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso",
+            "bridging_agreement": null,
+            "proof_of_service": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso"
+          },
+          "additional_special_agents": [],
+          "additional_rave_agreements": [],
+          "service_units": {
+            "0": "uhCkkv-oedvM7-ZI20ImAWNzYTJ-1whb75xwWtGvRuBe1JBP0q-Eq"
+          }
+        },
+        "oracles": {
+          "pricing_oracle": null
+        },
+        "system_rave_agreements": {
+          "compute_credit_limit": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso",
+          "compute_transaction_fee": {
+            "agreement": "uhCkk30ImKC9dgq0Z43jASqYWMmJser5lF4aZiG5S1N8hJ1wLyi3A",
+            "unit_fees": [
+              {
+                "unit_definition": "uhCkkv-oedvM7-ZI20ImAWNzYTJ-1whb75xwWtGvRuBe1JBP0q-Eq",
+                "unit_index": 0,
+                "spender_pay_percent": {
+                  "numerator": 1,
+                  "denominator": 100
+                },
+                "fee_cap": null,
+                "fee_trigger": "1000",
+                "exempt_agents": []
+              }
+            ]
+          }
+        },
+        "migration": {
+          "closing_notaries": [],
+          "closing_threshold": 0,
+          "upgrade_targets": [],
+          "opening_predecessors": []
+        },
+        "unit_recovery": null
+      }
+    },
+    "lane": {
+      "uhCkkaFnUqZ4Za_hKam6Cx5ldgwIPhUTAZmOISGTp6ONVmliyll4G": {
+        "effective_start_date": 1797984132600695,
+        "expiration_date": 1800576132600695,
+        "special_agents": {
+          "bridging_agent": {
+            "pub_key": "uhCAkuNWjcSPScIrG9jfmUB1Pj1O6Ysz1rA1NrdIwlpxHSGW9Bcko",
+            "address_book_data": null
+          },
+          "reserver": null,
+          "ops_accounts": [],
+          "service_infrastructure_account": null,
+          "unit_issuers": {}
+        },
+        "rave_agreements": {
+          "credit_limit_adjustment": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso",
+          "bridging_agreement": null,
+          "proof_of_service": "uhCkkGExSlXsnH15y7InbvEZSXvvTTY2wuOAiXA0PN99wWUW5oRso"
+        },
+        "additional_special_agents": [],
+        "additional_rave_agreements": [],
+        "service_units": {
+          "1": "uhCkkPi0fC4m3-xZ4AHuHoaP5i3OTR1Z4gIvkmEs-1JyjUbhiC2fW"
+        }
+      }
+    },
+    "lane_of": {
+      "uhCkkaFnUqZ4Za_hKam6Cx5ldgwIPhUTAZmOISGTp6ONVmliyll4G": "uhCkk-AOuJL_YAMFgqNiXnaIOl5Rh8B_oOcggnzUJt5Tt45TiOyvp"
+    },
+    "collectors": {
+      "uhCkk30ImKC9dgq0Z43jASqYWMmJser5lF4aZiG5S1N8hJ1wLyi3A": "uhCAkuNWjcSPScIrG9jfmUB1Pj1O6Ysz1rA1NrdIwlpxHSGW9Bcko"
+    }
+  },
+  "states": {
+    "uhCkklLXyhcjt1gVmdx6k9CfARNxXdkSCBCoa-pEls_XE29HmLPg1": {
+      "progress": "unknown"
+    }
+  },
+  "chain": {
+    "records": [
+      {
+        "id": "uhCkkoBgWIfXNlgwaADjerv5W8cC1B4lKQ1jEMuYyBF-x3qYHd2A3",
+        "position": 9,
+        "type": "deleted_link",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HOBpVjqmFjdGlvbl9zZXEJq3ByZXZfYWN0aW9uxCeEKSRfCvkyRLh7wmKKpequyAwk69J+0mS6Xbn120FXSB6BkVetWVOkZGF0YYOkdHlwZapEZWxldGVMaW5rrGJhc2VfYWRkcmVzc8QnhCEkLXxjrebW4CcjSDGvxlVsXqCQvCW/ouC6dkDfnSd2EHvtapOWsGxpbmtfYWRkX2FkZHJlc3PEJ4QpJOzb/4JRR+8OgJwt/xtczT9u8EPWeRB5+qT/NP44+hs3w4vLOqRoYXNoxCeEKSSgGBYh9c2WDBoAON6u/lbxwLUHiUpDWMQy5jIEX7Hepgd3YDepc2lnbmF0dXJlxECuyhHQon2QC0sdyXn6C5067Tnt5U9Jg3ybSOBfAhTV7BflJQFN+8/gc7+TwOCqIJtFFVkfp/mTnTRvj3JMt3YNpWVudHJ5ok5B"
+      },
+      {
+        "id": "uhCkkXwr5MkS4e8JiiqXqrsgMJOvSftJkul259dtBV0gegZFXrVlT",
+        "position": 8,
+        "type": "link",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HOBo3kqmFjdGlvbl9zZXEIq3ByZXZfYWN0aW9uxCeEKSSUtfKFyO3WBWZ3HqT0J8BE3Fd2RIIEKhr6kSWz9cTb0eYs+DWkZGF0YYakdHlwZapDcmVhdGVMaW5rrGJhc2VfYWRkcmVzc8QnhCEkqVJKsG8v417JMi3hWhCMA8C0koU+VD/kCOkPmdlTCEZTDAMornRhcmdldF9hZGRyZXNzxCeEKSSUtfKFyO3WBWZ3HqT0J8BE3Fd2RIIEKhr6kSWz9cTb0eYs+DWqem9tZV9pbmRleACpbGlua190eXBlBKN0YWfEBHQvcmqkaGFzaMQnhCkkXwr5MkS4e8JiiqXqrsgMJOvSftJkul259dtBV0gegZFXrVlTqXNpZ25hdHVyZcRArgqCWaLem3TznsD5mvL0K8FBxX0mbMamTsKBgdRUNV8RrBva/7GDUtmjII4j8jTghkiatlQPFrXzglnjMoobAqVlbnRyeaJOQQ=="
+      },
+      {
+        "id": "uhCkklLXyhcjt1gVmdx6k9CfARNxXdkSCBCoa-pEls_XE29HmLPg1",
+        "position": 7,
+        "type": "reject",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HOBofwqmFjdGlvbl9zZXEHq3ByZXZfYWN0aW9uxCeEKSQV508brHuY0jsH2qa244uWwMtwwVU2LI7K6VdZxmFeftGVRECkZGF0YYOkdHlwZaZDcmVhdGWqZW50cnlfdHlwZYGjQXBwg6tlbnRyeV9pbmRleASqem9tZV9pbmRleACqdmlzaWJpbGl0eaZQdWJsaWOqZW50cnlfaGFzaMQnhCEk1YpnRIIk1VpThN5mdVUnG6F2QXveE0tDZAr61B4rU3jyIoo7pGhhc2jEJ4QpJJS18oXI7dYFZncepPQnwETcV3ZEggQqGvqRJbP1xNvR5iz4NalzaWduYXR1cmXEQLnY7l3kEDwXIcqFWnIav+BMCGs4r3SpZlfMUB39+O4nDb8/MiX2804bam16z261K/fYk7qYX/UxtaPL0Vv20Q6lZW50cnmBp1ByZXNlbnSCqmVudHJ5X3R5cGWjQXBwpWVudHJ5xJyEpGhhc2iBqFByb3Bvc2FsxCeEKSTSTQtdHdq70+5BKyB7KYurpFkCRyT2e1zLZKjdKmE0lrLSxrmncGF5bG9hZKROb25lqXRpbWVzdGFtcM8ABmNBzgaAfaZsZWRnZXKEp2JhbGFuY2WAs2NhcnJ5X2ZvcndhcmRfdW5pdHOAqWZlZXNfb3dlZICwcHJvcG9zZWRfYmFsYW5jZYA="
+      },
+      {
+        "id": "uhCkkFedPG6x7mNI7B9qmtuOLlsDLcMFVNiyOyulXWcZhXn7RlURA",
+        "position": 6,
+        "type": "capability",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HNgdgYqmFjdGlvbl9zZXEGq3ByZXZfYWN0aW9uxCeEKSSTnb38H71Y+zfhRzw+y6geYGwGIM2RUYjaifBv3Bq5SNrzrN2kZGF0YYOkdHlwZaZDcmVhdGWqZW50cnlfdHlwZahDYXBHcmFudKplbnRyeV9oYXNoxCeEISTrO2zhkwygWJfDfayeB1AfIOAGYhL+nrgPZwnmBmjrDBZ0c1CkaGFzaMQnhCkkFedPG6x7mNI7B9qmtuOLlsDLcMFVNiyOyulXWcZhXn7RlURAqXNpZ25hdHVyZcRAuRoBCgzGPgxD5RIdPWh8g71t+dAWNazaGm55o1IswYWpWsZrxUEZdAFrrawzz1CMbfARqHfXCVbrjr/PwiINBaVlbnRyeaZIaWRkZW4="
+      },
+      {
+        "id": "uhCkkk529_B-9WPs34Uc8PsuoHmBsBiDNkVGI2onwb9wauUja86zd",
+        "position": 5,
+        "type": "genesis",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HNgZAPqmFjdGlvbl9zZXEFq3ByZXZfYWN0aW9uxCeEKSQBngpr+ae81tvzSV1EUJ5IYLIC+ub6g6rKpenWLNAexvjEHYGkZGF0YYGkdHlwZbFJbml0Wm9tZXNDb21wbGV0ZaRoYXNoxCeEKSSTnb38H71Y+zfhRzw+y6geYGwGIM2RUYjaifBv3Bq5SNrzrN2pc2lnbmF0dXJlxECkd4WxjuLyrjsKetg4urcujPljpp8RP/RuQtKFMeFgs8+bEOLaUSQx0S9GfwAO0FWFj8pAkL+4C9PaCAQygFYJpWVudHJ5ok5B"
+      },
+      {
+        "id": "uhCkkAZ4Ka_mnvNbb80ldRFCeSGCyAvrm-oOqyqXp1izQHsb4xB2B",
+        "position": 4,
+        "type": "link",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HNgY0iqmFjdGlvbl9zZXEEq3ByZXZfYWN0aW9uxCeEKSRdlZ/Qpy9kcZNya5fSypAIq5RXExFV1Ic1EYfy3guhlSJKDmKkZGF0YYakdHlwZapDcmVhdGVMaW5rrGJhc2VfYWRkcmVzc8QnhCEkm7O+ARrXXA2Lu+Km5VVzG9WPOxZy66rIZGUBxIyPEmmqI2SprnRhcmdldF9hZGRyZXNzxCeEISQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5aqem9tZV9pbmRleACpbGlua190eXBlAKN0YWfEAKRoYXNoxCeEKSQBngpr+ae81tvzSV1EUJ5IYLIC+ub6g6rKpenWLNAexvjEHYGpc2lnbmF0dXJlxEBDNS7TmFLqebSn60PYRTWWHO+sX5PIoTGFCDaUaVhu+tM6TqbsEJmIUDq/dDhE6sBR5L/pfOV6FxihpiQwVW0ApWVudHJ5ok5B"
+      },
+      {
+        "id": "uhCkkXZWf0KcvZHGTcmuX0sqQCKuUVxMRVdSHNRGH8t4LoZUiSg5i",
+        "position": 3,
+        "type": "capability",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HNgYZPqmFjdGlvbl9zZXEDq3ByZXZfYWN0aW9uxCeEKSTtnP0PiXHfrKgtaXvKBryzkXvR6PrlsNAtyXKBAe41HyWqoYmkZGF0YYOkdHlwZaZDcmVhdGWqZW50cnlfdHlwZahDYXBHcmFudKplbnRyeV9oYXNoxCeEISTI66qrNmlsuIArPs3Trt2JFp4/dc/ho8ZlaaFr+xFyMpn4vwqkaGFzaMQnhCkkXZWf0KcvZHGTcmuX0sqQCKuUVxMRVdSHNRGH8t4LoZUiSg5iqXNpZ25hdHVyZcRATQHojlkD7PAIbNa/TfZHukJ7r46KEY88qNue7f45/8DzrUUjBqqDDe7DI3Nzw8G4jG7jSCe+axBQhsiHBsWCAaVlbnRyeaZIaWRkZW4="
+      },
+      {
+        "id": "uhCkk7Zz9D4lx36yoLWl7yga8s5F70ej65bDQLclygQHuNR8lqqGJ",
+        "position": 2,
+        "type": "genesis",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HM7qXkqmFjdGlvbl9zZXECq3ByZXZfYWN0aW9uxCeEKSRmLAbsf/iwKWhpELSoINxDhp39W6mzIp1snRAsPSIPDtTYyKWkZGF0YYOkdHlwZaZDcmVhdGWqZW50cnlfdHlwZatBZ2VudFB1YktleaplbnRyeV9oYXNoxCeEISQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5akaGFzaMQnhCkk7Zz9D4lx36yoLWl7yga8s5F70ej65bDQLclygQHuNR8lqqGJqXNpZ25hdHVyZcRAD4bAXB0Y7+Ia9ayaiBycKN5PfRKqJT/f0r8rIxB2Y0BZngpuNi6aIJ5DE+uJYsinJcsv+7t/NmSADsPQnh1jCKVlbnRyeYGnUHJlc2VudIKqZW50cnlfdHlwZaVBZ2VudKVlbnRyecQnhCAkLXxjrebW4CcjSDGvxlVsXqCQvCW/ouC6dkDfnSd2EHvtapOW"
+      },
+      {
+        "id": "uhCkkZiwG7H_4sCloaRC0qCDcQ4ad_VupsyKdbJ0QLD0iDw7U2Mil",
+        "position": 1,
+        "type": "genesis",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HM7qWlqmFjdGlvbl9zZXEBq3ByZXZfYWN0aW9uxCeEKSQvvauSvb3EwQD6+BJFjyzLzgR+hPCWBP7o0OTSjxuBAiQKjnqkZGF0YYKkdHlwZbJBZ2VudFZhbGlkYXRpb25Qa2eubWVtYnJhbmVfcHJvb2bApGhhc2jEJ4QpJGYsBux/+LApaGkQtKgg3EOGnf1bqbMinWydECw9Ig8O1NjIpalzaWduYXR1cmXEQAnsXf6haTgylYUOIgNjYzTLm5ke+p+Zsine3f6fDDb4C0adKW5+7z2iAYrOREaYwsKBt8Mb16mNuDyRv3GqbA6lZW50cnmiTkE="
+      },
+      {
+        "id": "uhCkkL72rkr29xMEA-vgSRY8sy84EfoTwlgT-6NDk0o8bgQIkCo56",
+        "position": 0,
+        "type": "genesis",
+        "raw": "gq1zaWduZWRfYWN0aW9ugqZoYXNoZWSCp2NvbnRlbnSCpmhlYWRlcoSmYXV0aG9yxCeEICQtfGOt5tbgJyNIMa/GVWxeoJC8Jb+i4Lp2QN+dJ3YQe+1qk5apdGltZXN0YW1wzwAGY0HM7qQzqmFjdGlvbl9zZXEAq3ByZXZfYWN0aW9uwKRkYXRhgqR0eXBlo0RuYahkbmFfaGFzaMQnhC0khK8SjGWOXqDHIwGi2o9ilDn3rVUeMlojs8WabzlE1NRYeMTdpGhhc2jEJ4QpJC+9q5K9vcTBAPr4EkWPLMvOBH6E8JYE/ujQ5NKPG4ECJAqOeqlzaWduYXR1cmXEQG9smnIxxC1nA4xJ67qx8givvwmXcCV3KqW339jijwd8ExyMpUlQ1fIE5aZ/rCn1mEJ/BixwhxSuM3pJl7yGjgmlZW50cnmiTkE="
+      }
+    ],
+    "from_start": true,
+    "head": {
+      "status": "seen",
+      "position": 9
+    }
+  }
+}

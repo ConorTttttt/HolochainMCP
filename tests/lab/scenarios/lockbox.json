@@ -1,0 +1,13 @@
+{
+  "about": "Pays a part and locks the rest, then spends from the lock, then returns it.",
+  "agreement": "agreement_rules_1.json",
+  "only_executor": true,
+  "rounds": [
+    {
+      "spends": [{ "by": "alice", "role": "locker_spender", "amount": { "0": "1000" } }],
+      "inputs": { "payout_amount": "100", "payout_receiver": "@alice" }
+    },
+    { "inputs": { "payout_amount": "300.5", "payout_receiver": "@alice" } },
+    { "inputs": { "unlock": true } }
+  ]
+}

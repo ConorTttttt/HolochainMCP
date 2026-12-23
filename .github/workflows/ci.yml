@@ -31,8 +31,17 @@ jobs:
           extra_nix_config: |
             extra-substituters = https://holochain-ci.cachix.org
             extra-trusted-public-keys = holochain-ci.cachix.org-1:5IUSkZc0aoRS53rfkvH9Kid40NpyjwCMCzwRTXy+QN8=
-      - name: Pins and dependency rules
+      # The index is not committed. The next step reads the list of Unyt functions from it,
+      # and the end-to-end tests read it too.
+      - name: Build the documentation index
+        run: cargo xtask index build
+      - name: Pins, dependency rules, source rules and Unyt functions
         run: cargo xtask check-pins
+      # A list for a person to read. It fails only if a crate declares no licence.
+      - name: Licence report
+        run: |
+          cargo xtask licences > licences.md
+          cat licences.md >> "$GITHUB_STEP_SUMMARY"
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -42,22 +51,58 @@ jobs:
       - name: Clippy without the admin and execute features
         run: >-
           cargo clippy --locked -p hctk-approval -p hctk-conductor-client
-          -p hctk-happ-manifest -p hctk-mcp -- -D warnings
-      # The index is not committed, and the end-to-end tests read it.
-      - name: Build the documentation index
-        run: cargo xtask index build
+          -p hctk-happ-manifest -p hctk-payment-draft -p hctk-agreement-kit
+          -p hctk-mcp -- -D warnings
       # The Unyt hApp and command line are under FSL-1.1, so they are not committed. This
       # checks each download against a pinned hash.
       - name: Fetch the Unyt test files
         run: cargo xtask unyt fetch
-      # Includes the sandbox conductor tests, which build the fixture hApp first.
-      # `.config/nextest.toml` runs those one at a time.
-      - name: Test
-        run: cargo nextest run --locked
-      # The same programs against the candidate conductor. Only `holochain`, `hc` and
-      # `lair-keystore` differ, which the first command proves.
-      - name: Test against Holochain 0.7.3
-        shell: nix develop .#candidate --command bash -euo pipefail {0}
+      - name: Check the machine before the conductor tests
+        run: cargo xtask preflight
+      # The baseline, Holochain 0.7.3, which the first command proves. Includes the sandbox
+      # conductor tests, which build the fixture hApp first, and the lab in `tests/lab`.
+      # `.config/nextest.toml` runs those one at a time. The recorders in
+      # `tests/e2e/tests/recordings.rs` are ignored, because they rewrite the fixtures.
+      - name: Test on Holochain 0.7.3
+        id: baseline
         run: |
-          cargo run --locked --quiet -p hctk -- compat check --profile holochain-0.7.3
-          cargo nextest run --locked -E 'package(hctk-test-harness) | binary(scoped_grants) | binary(tool2_runtime) | binary(tool3_unyt) | binary(tool4_happ)'
+          cargo run --locked --quiet -p hctk -- compat check
+          cargo nextest run --locked --no-fail-fast
+      # The same programs against the secondary conductor. Only `holochain`, `hc` and
+      # `lair-keystore` differ, so only the tests that start one run again. A failure on 0.7.3
+      # does not skip this, but one in an earlier step does.
+      - name: Test the conductor on Holochain 0.7.2
+        if: ${{ !cancelled() && (success() || steps.baseline.outcome == 'failure') }}
+        shell: nix develop .#secondary --command bash -euo pipefail {0}
+        run: |
+          cargo run --locked --quiet -p hctk -- compat check --profile holochain-0.7.2
+          cargo nextest run --locked --no-fail-fast -E 'group(sandbox)'
+
+  # The programs that people install. Apart from the tests above, because Nix compiles
+  # everything once more, for musl.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            extra-substituters = https://holochain-ci.cachix.org
+            extra-trusted-public-keys = holochain-ci.cachix.org-1:5IUSkZc0aoRS53rfkvH9Kid40NpyjwCMCzwRTXy+QN8=
+      # Each one checks itself: no shared library, no profile or index from the current
+      # directory, and no admin or execute code in `hctk-mcp`.
+      - name: Build both programs and the release archive
+        run: nix build --print-build-logs .#hctk .#hctk-mcp .#release
+      - name: Build them again, and compare
+        run: nix build --rebuild .#hctk .#hctk-mcp .#release
+      - name: Run the archive as a person would
+        run: |
+          nix build .#release --out-link release
+          mkdir unpacked elsewhere
+          (cd release && sha256sum -c SHA256SUMS)
+          tar -xzf release/*.tar.gz -C unpacked --strip-components=1
+          cd elsewhere
+          ../unpacked/bin/hctk status
+          ../unpacked/bin/hctk index build
+          ../unpacked/bin/hctk docs lookup create_entry
