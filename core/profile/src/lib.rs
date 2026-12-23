@@ -41,6 +41,107 @@ pub const UNYT_READS: [&str; 18] = [
     "hdk_get",
     "whoami",
 ];
+/// Every other function of the pinned Unyt release, each reviewed and refused. Some only
+/// read, but no tool needs them. Nothing is allowed or refused because of this list:
+/// `cargo xtask check-pins` compares both lists with the pinned source, so that a
+/// function which nobody has classified stops an upgrade.
+pub const UNYT_REFUSED: [&str; 95] = [
+    "__forward_transfer_in_request",
+    "__listening_for_transfer_in_request",
+    "__notify_user_of_transfer_in_request",
+    "__unyt_bridging_n2_oracle_deposit",
+    "accept_paying_parked_invoice",
+    "add_global_units",
+    "check_agent_exists",
+    "check_validation_receipts",
+    "close_agent_chain",
+    "create_accept",
+    "create_code_template",
+    "create_collect_from_rave",
+    "create_commit_to_proposal",
+    "create_commitment",
+    "create_conversion_table",
+    "create_counter_proposal",
+    "create_data_blob",
+    "create_doc_def",
+    "create_parked_link",
+    "create_parked_spend",
+    "create_proposal",
+    "create_receipt_for_accept",
+    "create_receipt_from_rave",
+    "create_reclaim_balance",
+    "create_reject_proposal",
+    "create_smart_agreement",
+    "drop_off_fees",
+    "execute_rave",
+    "get_actionable_transactions_for_agent",
+    "get_agent_state",
+    "get_agent_summary",
+    "get_agreement_bundle",
+    "get_all_agents",
+    "get_all_conversion_sheets",
+    "get_all_my_data_blobs",
+    "get_all_my_doc_defs",
+    "get_all_my_nameable_units",
+    "get_all_my_rated_units_links",
+    "get_all_my_smart_agreements",
+    "get_all_notification_links",
+    "get_alliance_snapshot",
+    "get_code_template_all_versions",
+    "get_code_template_for_smart_agreements",
+    "get_code_templates_lib",
+    "get_code_templates_lib_all",
+    "get_data_blob",
+    "get_data_blobs_for_doc_def",
+    "get_doc_def",
+    "get_incoming_raves",
+    "get_lane_definitions_in_force",
+    "get_latest_global_definition",
+    "get_migration_close_state",
+    "get_my_code_templates",
+    "get_opened_agreement_state",
+    "get_parked_link_standing",
+    "get_parked_links_by_ea",
+    "get_project_bundle",
+    "get_raves_for_smart_agreement",
+    "get_recovered_commitments",
+    "get_requests_to_execute_agreements",
+    "get_smart_agreement_all_versions",
+    "get_smart_agreements_for_code_template",
+    "get_smart_agreements_with_versions",
+    "get_sorted_requests_to_spend",
+    "hdk_get_details",
+    "hdk_must_get_action",
+    "hdk_must_get_entry",
+    "hdk_must_get_valid_record",
+    "ignore_notification",
+    "init",
+    "initialize_global_definition",
+    "initialize_lane",
+    "initiate_credit_check",
+    "notary_attest_close",
+    "notary_check_closing_summary",
+    "post_commit",
+    "prepare_closing_summary",
+    "preview_migration_state",
+    "read_close_stretch",
+    "recv_remote_signal",
+    "request_close_check",
+    "schedule_unyt_bridging_n1_collect_withdrawals",
+    "search_code_template",
+    "search_data_blob",
+    "search_smart_agreement",
+    "sign",
+    "trigger_transfer_in_request",
+    "unyt_bridging_n2_initiate_deposit",
+    "update_code_template",
+    "update_data_blob",
+    "update_lane_basic_properties",
+    "update_lane_definition",
+    "update_smart_agreement",
+    "update_unit_def",
+    "verify_if_migrated",
+];
 /// Its functions that spend, and `sign`, which signs any JSON with the agent's key.
 /// Refused by [`UNYT_READS`] already; listed for a clearer reason.
 const UNYT_SPENDS: [&str; 5] = [
@@ -542,7 +643,7 @@ mod tests {
     use super::*;
 
     const BASE: &str = include_str!("../../../profiles/unyt-1.0.toml");
-    const CANDIDATE: &str = include_str!("../../../profiles/holochain-0.7.3.toml");
+    const SECONDARY: &str = include_str!("../../../profiles/holochain-0.7.2.toml");
     const DNA: &str = "uhC0kA2HVDi-ANZP1D1H6cNSZTmdKwVEXba0Aa6DtW2f0NtknqBNw";
 
     fn with(environment: &str, link_base: &str, dna: bool) -> Result<Profile, ProfileError> {
@@ -597,6 +698,10 @@ mod tests {
         let mut sorted = shipped.clone();
         sorted.sort();
         assert_eq!(sorted, UNYT_READS);
+        // Every function that spends is among the refused ones.
+        for function in UNYT_SPENDS {
+            assert!(UNYT_REFUSED.contains(&function), "{function}");
+        }
         // Another zome is the profile's own business.
         assert!(forbidden("notes", "create_accept", false).is_none());
     }
@@ -630,17 +735,17 @@ mod tests {
     #[test]
     fn shipped_profiles_load_and_share_the_library_line() {
         let base = Profile::parse(BASE).unwrap();
-        let candidate = Profile::parse(CANDIDATE).unwrap();
-        assert_eq!(base.profile.holochain, "0.7.2");
-        assert_eq!(candidate.profile.holochain, "0.7.3");
-        assert_eq!(base.library.hdk, candidate.library.hdk);
-        assert_eq!(base.library.unyt_app, candidate.library.unyt_app);
+        let secondary = Profile::parse(SECONDARY).unwrap();
+        assert_eq!(base.profile.holochain, "0.7.3");
+        assert_eq!(secondary.profile.holochain, "0.7.2");
+        assert_eq!(base.library.hdk, secondary.library.hdk);
+        assert_eq!(base.library.unyt_app, secondary.library.unyt_app);
         assert_eq!(base.environment(), Environment::Sandbox);
     }
 
     #[test]
     fn shipped_grants_hold_reads_only() {
-        for text in [BASE, CANDIDATE] {
+        for text in [BASE, SECONDARY] {
             let grant = Profile::parse(text).unwrap().grant.unwrap();
             let functions = &grant.functions["transactor"];
             assert_eq!((grant.functions.len(), functions.len()), (1, 18));
@@ -759,8 +864,8 @@ mod tests {
     #[test]
     fn bad_values_are_refused() {
         for (from, to) in [
-            ("holochain = \"0.7.2\"", "holochain = \"^0.7\""),
-            ("hc = \"0.7.2\"", "hc = \"0.7.2-rc.1\""),
+            ("holochain = \"0.7.3\"", "holochain = \"^0.7\""),
+            ("hc = \"0.7.3\"", "hc = \"0.7.3-rc.1\""),
             ("\"sandbox\"", "\"staging\""),
             ("[limits]", "[limits]\nunknown = 1"),
             ("[limits]", "[limits]\napproval_seconds = 0"),

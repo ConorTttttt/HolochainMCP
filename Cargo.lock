@@ -1292,7 +1292,9 @@ name = "hctk-approval"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
+ "ed25519-dalek",
  "getrandom 0.3.4",
  "hctk-ops",
  "hctk-profile",
@@ -1388,6 +1390,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "hctk-approval",
  "hctk-conductor-client",
  "hctk-ledger",
  "hctk-ops",
@@ -4842,6 +4845,7 @@ dependencies = [
  "clap",
  "hctk-docs-index",
  "hctk-profile",
+ "proc-macro2",
  "serde_json",
  "sha2 0.10.9",
  "toml 0.9.12+spec-1.1.0",

@@ -12,11 +12,13 @@ workspace = true
 [features]
 # Everything that uses an approval up. `cargo xtask check-pins` allows it for the
 # `hctk` command line only, never for the MCP server.
-execute = []
+execute = ["dep:base64", "dep:ed25519-dalek"]
 
 [dependencies]
 async-trait.workspace = true
+base64 = { workspace = true, optional = true }
 chrono.workspace = true
+ed25519-dalek = { workspace = true, optional = true }
 getrandom.workspace = true
 hctk-ops.workspace = true
 schemars.workspace = true
@@ -26,4 +28,6 @@ sha2.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
 hctk-profile.workspace = true

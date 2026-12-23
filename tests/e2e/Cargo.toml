@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
+hctk-approval.workspace = true
 hctk-conductor-client = { workspace = true, features = ["admin"] }
 hctk-ledger.workspace = true
 hctk-ops.workspace = true

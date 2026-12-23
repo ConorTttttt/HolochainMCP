@@ -1,10 +1,10 @@
 //! Using an approval up. For the `hctk` command line only.
 
 use crate::store::cannot;
-use crate::{sha256, Approval, State, Store};
+use crate::{rfc3339, sha256, Approval, Receipts, State, Store};
 use chrono::Utc;
 use hctk_ops::{ErrorCode, ToolError};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs::File;
 use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
@@ -54,8 +54,15 @@ impl Store {
     /// Takes the one right to send what `shown` describes.
     ///
     /// `shown` is what the person saw, and `encoded` the bytes about to be sent. The
-    /// record is read again, so a change made since then is caught.
-    pub fn claim(&self, shown: &Approval, encoded: &[u8]) -> Result<Claim, ToolError> {
+    /// record is read again, so a change made since then is caught. `receipts` is the
+    /// checked chain of the open write key. It gains a receipt before this returns, so
+    /// nothing can be sent without one, and it stays locked until then.
+    pub fn claim(
+        &self,
+        shown: &Approval,
+        encoded: &[u8],
+        mut receipts: Receipts,
+    ) -> Result<Claim, ToolError> {
         let id = &shown.id;
         let mut approval = self.review(id)?;
         if approval != *shown {
@@ -64,13 +71,24 @@ impl Store {
         if sha256(encoded) != approval.payload_sha256 {
             return Err(changed(id, "does not have the payload that was prepared"));
         }
+        // Holds even if the record and its marker were put back as they were.
+        receipts.check_unused(id)?;
         self.mark(id)?;
         approval.state = State::Executing;
         self.save(&approval)?;
-        Ok(Claim {
+        let claim = Claim {
             store: self.clone(),
             approval,
-        })
+        };
+        match receipts.append(&claim.approval, rfc3339(Utc::now())) {
+            Ok(()) => Ok(claim),
+            Err(error) => {
+                // The marker is spent, but `executing` would say that it may have been sent.
+                let outcome = json!({ "code": error.code, "message": "not sent: no receipt" });
+                claim.finish(State::Failed, outcome)?;
+                Err(error.with_hint("Nothing was sent. Prepare the write again."))
+            }
+        }
     }
 
     /// Ends a pending record without sending it.

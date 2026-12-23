@@ -1,5 +1,6 @@
 use super::*;
-use hctk_ops::{Ctx, ErrorCode};
+use ed25519_dalek::SigningKey;
+use hctk_ops::{Ctx, ErrorCode, ToolError};
 use hctk_profile::Profile;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -34,6 +35,19 @@ fn request() -> Request {
     }
 }
 
+/// The key that a write key would hold.
+fn key() -> SigningKey {
+    SigningKey::from_bytes(&[5; 32])
+}
+
+fn take(store: &Store, shown: &Approval, encoded: &[u8]) -> Result<Claim, ToolError> {
+    store.claim(shown, encoded, store.open_receipts(key())?)
+}
+
+fn receipts(store: &Store) -> usize {
+    store.read_receipts(&key().verifying_key()).unwrap().len()
+}
+
 /// Changes a record on disk, as someone with an editor would.
 fn edit(store: &Store, id: &str, change: impl Fn(&mut Value)) {
     let path = store.file(id, "json").unwrap();
@@ -42,7 +56,7 @@ fn edit(store: &Store, id: &str, change: impl Fn(&mut Value)) {
     std::fs::write(&path, record.to_string()).unwrap();
 }
 
-fn code<T: std::fmt::Debug>(result: Result<T, hctk_ops::ToolError>) -> ErrorCode {
+fn code<T: std::fmt::Debug>(result: Result<T, ToolError>) -> ErrorCode {
     result.unwrap_err().code
 }
 
@@ -58,16 +72,16 @@ fn an_approval_works_once_and_leaves_a_trace() {
     let made = store.create(request()).unwrap();
     assert_eq!(store.get(&made.id).unwrap(), made);
     let shown = store.review(&made.id).unwrap();
-    let claim = store.claim(&shown, ENCODED).unwrap();
+    let claim = take(&store, &shown, ENCODED).unwrap();
     assert_eq!(store.get(&made.id).unwrap().state, State::Executing);
     assert_eq!(
-        code(store.claim(&shown, ENCODED)),
+        code(take(&store, &shown, ENCODED)),
         ErrorCode::OutcomeUnknown
     );
     let done = claim.finish(State::Executed, json!("uhCkk")).unwrap();
     assert_eq!(store.get(&made.id).unwrap(), done);
     assert_eq!(
-        code(store.claim(&shown, ENCODED)),
+        code(take(&store, &shown, ENCODED)),
         ErrorCode::ApprovalRequired
     );
     assert_eq!(code(store.reject(&made.id)), ErrorCode::ApprovalRequired);
@@ -75,9 +89,21 @@ fn an_approval_works_once_and_leaves_a_trace() {
     // Putting the old record back does not bring the approval back.
     edit(&store, &made.id, |r| *r = json!(made));
     assert_eq!(
-        code(store.claim(&shown, ENCODED)),
+        code(take(&store, &shown, ENCODED)),
         ErrorCode::ApprovalRequired
     );
+
+    // Nor does removing the marker as well. The receipt is still there.
+    std::fs::remove_file(store.file(&made.id, "used").unwrap()).unwrap();
+    assert_eq!(store.review(&made.id).unwrap(), made);
+    let error = take(&store, &shown, ENCODED).unwrap_err();
+    assert_eq!(error.code, ErrorCode::ApprovalRequired);
+    assert!(error.message.contains("receipt 1"), "{error}");
+    // Nor does another write key, which starts another chain.
+    let other = store.open_receipts(SigningKey::from_bytes(&[6; 32]));
+    let error = store.claim(&shown, ENCODED, other.unwrap()).unwrap_err();
+    assert!(error.message.contains("earlier write key"), "{error}");
+    assert_eq!(receipts(&store), 1);
 
     let states: Vec<Value> = log(root.path())
         .iter()
@@ -126,7 +152,7 @@ fn any_change_ends_an_approval() {
     // The payload has its own digest, over the bytes that would be sent.
     let shown = store.create(request()).unwrap();
     assert_eq!(
-        code(store.claim(&shown, b"other")),
+        code(take(&store, &shown, b"other")),
         ErrorCode::ApprovalDigestMismatch
     );
     // Changed between the review and the passphrase.
@@ -134,30 +160,34 @@ fn any_change_ends_an_approval() {
         r["payload"]["title"] = "Other".into()
     });
     assert_eq!(
-        code(store.claim(&shown, ENCODED)),
+        code(take(&store, &shown, ENCODED)),
         ErrorCode::ApprovalDigestMismatch
     );
-    // Neither refusal used it up.
+    // Neither refusal used it up, or left a receipt.
+    assert_eq!(receipts(&store), 0);
     edit(&store, &shown.id, |r| *r = json!(shown));
-    let _claim = store.claim(&shown, ENCODED).unwrap();
+    let _claim = take(&store, &shown, ENCODED).unwrap();
 }
 
 #[test]
 fn an_expired_or_rejected_approval_is_over() {
     let root = tempfile::tempdir().unwrap();
-    let store = Store::at(&cx("approval_seconds = 1"), root.path().join("state"));
+    let state = root.path().join("state");
+    // With the usual lifetime, or a slow disk could let it expire before it is rejected.
+    let patient = Store::at(&cx(""), state.clone());
+    let rejected = patient.create(request()).unwrap();
+    assert_eq!(patient.reject(&rejected.id).unwrap().state, State::Rejected);
+    let store = Store::at(&cx("approval_seconds = 1"), state);
     let shown = store.create(request()).unwrap();
-    let rejected = store.create(request()).unwrap();
-    assert_eq!(store.reject(&rejected.id).unwrap().state, State::Rejected);
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert_eq!(store.get(&shown.id).unwrap().state, State::Expired);
     assert_eq!(
-        code(store.claim(&shown, ENCODED)),
+        code(take(&store, &shown, ENCODED)),
         ErrorCode::ApprovalExpired
     );
     assert_eq!(store.read(&shown.id).unwrap().state, State::Expired);
     assert_eq!(
-        code(store.claim(&rejected, ENCODED)),
+        code(take(&store, &rejected, ENCODED)),
         ErrorCode::ApprovalRequired
     );
 }

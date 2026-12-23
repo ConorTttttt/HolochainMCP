@@ -1,10 +1,13 @@
 # Each sandbox test runs a conductor with its own databases in the temporary
 # directory. Run them one at a time, so that they cannot exhaust memory or a small
-# `/tmp`. Set TMPDIR to put them on a larger disk.
+# `/tmp`. Set TMPDIR to put them on a larger disk, and run `cargo xtask preflight` first.
+#
+# Add every new test binary that starts a conductor to this filter. CI also uses the
+# group to choose what runs on the secondary conductor.
 [test-groups]
 sandbox = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "package(hctk-test-harness) | binary(scoped_grants) | binary(tool2_runtime) | binary(tool3_unyt) | binary(tool4_happ)"
+filter = "package(hctk-test-harness) | binary(approvals) | binary(scoped_grants) | binary(tool2_runtime) | binary(tool3_unyt) | binary(tool4_happ)"
 test-group = "sandbox"
 slow-timeout = { period = "60s", terminate-after = 10 }

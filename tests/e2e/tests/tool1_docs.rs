@@ -2,7 +2,8 @@
 //!
 //! Needs the index from `cargo xtask index build`.
 
-use hctk_e2e::{hctk, hctk_mcp, root, McpClient};
+use hctk_e2e::{hctk, hctk_mcp, index, root, McpClient};
+use hctk_profile::{Profile, UNYT_READS};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -275,7 +276,7 @@ impl Stubs {
         std::fs::create_dir_all(&dir).unwrap();
         for (tool, line) in [
             ("holochain", format!("holochain {holochain}")),
-            ("hc", "holochain_cli 0.7.2".to_owned()),
+            ("hc", "holochain_cli 0.7.3".to_owned()),
             ("lair-keystore", "lair_keystore 0.9.0".to_owned()),
             ("rustc", "rustc 1.95.0 (59807616e 2026-04-14)".to_owned()),
         ] {
@@ -310,28 +311,28 @@ fn an_old_conductor_exits_with_code_3_and_is_named() {
     assert_eq!(error["retry"], "never");
     assert_eq!(
         error["message"],
-        "profile `unyt-1.0` does not match: holochain is 0.6.1, expected 0.7.2"
+        "profile `unyt-1.0` does not match: holochain is 0.6.1, expected 0.7.3"
     );
     let over_mcp = McpClient::connect(&env).call("compat_check", json!({}));
     assert_eq!(over_mcp.unwrap_err(), error);
 
     let text = hctk(&["compat", "check"], &env);
     assert_eq!((text.exit_code, text.stdout.as_str()), (3, ""));
-    assert!(text.stderr.contains("holochain is 0.6.1, expected 0.7.2"));
+    assert!(text.stderr.contains("holochain is 0.6.1, expected 0.7.3"));
 }
 
 #[test]
-fn matching_tools_pass_and_the_candidate_profile_differs() {
-    let stubs = Stubs::new("good", "0.7.2");
+fn matching_tools_pass_and_the_secondary_profile_differs() {
+    let stubs = Stubs::new("good", "0.7.3");
     let env = [("PATH", stubs.path())];
     let cli = hctk(&["compat", "check", "--json"], &env);
     assert_eq!(cli.exit_code, 0, "{}", cli.stdout);
     assert_eq!(cli.json()["result"]["tools"].as_array().unwrap().len(), 4);
 
-    let args = ["compat", "check", "--profile", "holochain-0.7.3"];
-    let candidate = hctk(&args, &env);
-    assert_eq!(candidate.exit_code, 3);
-    assert!(candidate.stderr.contains("hc is 0.7.2, expected 0.7.3"));
+    let args = ["compat", "check", "--profile", "holochain-0.7.2"];
+    let secondary = hctk(&args, &env);
+    assert_eq!(secondary.exit_code, 3);
+    assert!(secondary.stderr.contains("hc is 0.7.3, expected 0.7.2"));
 }
 
 #[test]
@@ -359,7 +360,7 @@ fn a_missing_index_stops_the_server_but_not_the_version_check() {
     assert_eq!((server.exit_code, server.stdout.as_str()), (2, ""));
     assert!(server.stderr.contains("cargo xtask index build"));
 
-    let stubs = Stubs::new("no-index", "0.7.2");
+    let stubs = Stubs::new("no-index", "0.7.3");
     let args = ["compat", "check", "--index", "/nonexistent/index.json"];
     assert_eq!(hctk(&args, &[("PATH", stubs.path())]).exit_code, 0);
 }
@@ -371,4 +372,38 @@ fn usage_errors_are_json_when_asked() {
     assert_eq!(cli.json()["code"], "INVALID_INPUT");
     let text = hctk(&["docs", "lookup"], &[]);
     assert_eq!((text.exit_code, text.stdout.as_str()), (2, ""));
+}
+
+/// Every function in the pinned source, and not a sample of them, is tried as a read.
+#[test]
+fn only_the_reviewed_unyt_functions_load_as_reads() {
+    let index: Value = serde_json::from_slice(&std::fs::read(index()).unwrap()).unwrap();
+    let functions: Vec<&str> = index["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|symbol| symbol["kind"] == "zome_function" && symbol["source"] == "unyt-app")
+        .map(|symbol| symbol["path"].as_str().unwrap())
+        .collect();
+    assert!(functions.len() > 100, "only {} found", functions.len());
+
+    let base = std::fs::read_to_string(root().join("profiles/unyt-1.0.toml")).unwrap();
+    let (start, rest) = base.split_once("[grant.functions]").unwrap();
+    let (_, end) = rest.split_once("[limits]").unwrap();
+    let mut loaded: Vec<&str> = Vec::new();
+    for function in functions {
+        let grant = format!("[grant.functions]\ntransactor = [\"{function}\"]\n\n[limits]");
+        match Profile::parse(&format!("{start}{grant}{end}")) {
+            Ok(_) => loaded.push(function),
+            // Refused for what it is, and not because this test wrote a bad profile.
+            Err(error) => assert!(
+                error
+                    .to_string()
+                    .contains(&format!("`{function}` is refused")),
+                "{error}"
+            ),
+        }
+    }
+    loaded.sort_unstable();
+    assert_eq!(loaded, UNYT_READS);
 }

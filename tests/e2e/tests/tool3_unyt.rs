@@ -95,9 +95,13 @@ impl Programs {
     }
 }
 
+/// The progenitor, and the two who trade.
+const AGENTS: [&str; 3] = ["progenitor", "payer", "payee"];
+
 /// Creates a scoped key for one agent, as a person would.
 fn grant(network: &UnytNetwork, agent: &UnytAgent) -> PathBuf {
-    let path = network.sandboxes[0]
+    let path = network
+        .sandbox(&agent.app_id)
         .path()
         .join(format!("{}.json", agent.app_id));
     let port = agent.admin_port.to_string();
@@ -145,11 +149,11 @@ fn unyt_cli(agent: &UnytAgent) -> BTreeMap<String, BTreeMap<String, String>> {
 
 #[tokio::test]
 async fn an_exchange_agrees_with_unyt_cli_and_the_zome() {
-    let network = UnytNetwork::start().await.unwrap();
-    let exchange = network.exchange(NOTE).await.unwrap();
+    let network = UnytNetwork::start(&AGENTS).await.unwrap();
+    let exchange = network.exchange("payer", "payee", NOTE).await.unwrap();
     let [commitment, accept, receipt] =
         [&exchange.commitment, &exchange.accept, &exchange.receipt].map(ToString::to_string);
-    let (payer, payee) = (&network.payer, &network.payee);
+    let (payer, payee) = (network.agent("payer"), network.agent("payee"));
 
     for (agent, balance, owed) in [
         (
@@ -223,6 +227,34 @@ async fn an_exchange_agrees_with_unyt_cli_and_the_zome() {
     }
 }
 
+/// Three agents, each on a conductor of its own. One restart does not end the network.
+#[tokio::test]
+async fn a_second_exchange_completes_after_a_conductor_restarts() {
+    let mut network = UnytNetwork::start(&AGENTS).await.unwrap();
+    let ports: std::collections::BTreeSet<u16> =
+        AGENTS.map(|name| network.agent(name).admin_port).into();
+    assert_eq!(ports.len(), 3, "agents share a conductor");
+    let balance = |ledger: Ledger| serde_json::to_value(ledger).unwrap()["balance"].clone();
+
+    network.exchange("payer", "payee", "first").await.unwrap();
+    let first: Ledger = network.agent("payee").call("get_ledger", ()).await.unwrap();
+    let first = balance(first);
+    assert_eq!(first, json!({ "0": "10", "1": "-5" }));
+
+    network.restart("payee").await.unwrap();
+    let kept: Ledger = network.agent("payee").call("get_ledger", ()).await.unwrap();
+    assert_eq!(balance(kept), first, "the restart lost something");
+
+    network.exchange("payer", "payee", "second").await.unwrap();
+    for (name, expected) in [
+        ("payer", json!({ "0": "-20.2", "1": "10" })),
+        ("payee", json!({ "0": "20", "1": "-10" })),
+    ] {
+        let ledger: Ledger = network.agent(name).call("get_ledger", ()).await.unwrap();
+        assert_eq!(balance(ledger), expected, "{name}");
+    }
+}
+
 /// Every transaction has the zome's own figures, as exact strings.
 fn same_history(shown: &Value, raw: &[Value]) {
     let shown = shown.as_array().unwrap();
@@ -259,7 +291,9 @@ async fn explained(programs: &mut Programs, network: &UnytNetwork, id: &str) {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     };
     let text = shown["explanation"].as_str().unwrap();
-    let (payer, payee) = (network.payer.key.to_string(), network.payee.key.to_string());
+    let (payer, payee) = ["payer", "payee"]
+        .map(|name| network.agent(name).key.to_string())
+        .into();
     let lane = network.lane.to_string();
     let committed = format!("{payer} committed to give 10 ");
     for part in [
@@ -413,9 +447,9 @@ fn a_live_profile_cannot_use_a_recording() {
 #[tokio::test]
 #[ignore = "overwrites a committed file"]
 async fn record_the_fixture() {
-    let network = UnytNetwork::start().await.unwrap();
-    let exchange = network.exchange(NOTE).await.unwrap();
-    let credentials = grant(&network, &network.payer);
+    let network = UnytNetwork::start(&AGENTS).await.unwrap();
+    let exchange = network.exchange("payer", "payee", NOTE).await.unwrap();
+    let credentials = grant(&network, network.agent("payer"));
     let source = Source::Conductor(Arc::new(Session::new(Some(credentials))));
     let cx = Ctx::new(Profile::resolve(PROFILE).unwrap());
     let book = source.book(&cx, 100).await.unwrap();

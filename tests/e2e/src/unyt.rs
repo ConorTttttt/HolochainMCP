@@ -1,9 +1,9 @@
-//! A local Unyt network: the payee has one conductor, and the payer and the progenitor
-//! share another. They find each other through a server on this machine.
+//! A local Unyt network of named agents, each on its own conductor. They find each other
+//! through a server on this machine.
 
 use crate::root;
 use anyhow::{ensure, Context, Result};
-use hctk_test_harness::{LocalNetwork, Sandbox};
+use hctk_test_harness::{Conductors, LocalNetwork, Sandbox};
 use hctk_unyt_types::engine::entries::global::lanes::{
     AddressBook, CommonRAVEAgreements, CommonSpecialAgents, LaneBasicProperties, LaneDefinition,
     UnitIssuerMap,
@@ -60,6 +60,7 @@ pub struct UnytAgent {
     pub app_port: u16,
     pub key: AgentPubKey,
     cell: CellId,
+    signer: ClientAgentSigner,
     app: AppWebsocket,
 }
 
@@ -85,19 +86,27 @@ impl UnytAgent {
     pub fn cell(&self) -> &CellId {
         &self.cell
     }
+
+    /// Connects again after a restart, which ends the app token. The key and its grant
+    /// are still good, so this writes nothing.
+    async fn reconnect(&mut self) -> Result<()> {
+        let admin = AdminWebsocket::connect((Ipv4Addr::LOCALHOST, self.admin_port), None).await?;
+        // The admin interface answers before the app is running again.
+        self.app = until("the app accepts connections", || {
+            connect(&admin, &self.app_id, self.app_port, &self.signer)
+        })
+        .await?;
+        Ok(())
+    }
 }
 
 pub struct UnytNetwork {
-    /// The progenitor's and the payer's, then the payee's.
-    pub sandboxes: [Sandbox; 2],
-    /// The progenitor, who also collects the fees.
-    pub progenitor: UnytAgent,
-    pub payer: UnytAgent,
-    pub payee: UnytAgent,
+    /// The progenitor first. It also collects the fees.
+    agents: Vec<UnytAgent>,
     /// The hash of the lane's definition, which a transaction names.
     pub lane: ActionHash,
-    // Last, so that the conductors stop first.
-    _local: LocalNetwork,
+    // Last, so that the connections close first.
+    conductors: Conductors,
 }
 
 /// One agent on a network of its own, with nothing defined. Enough to call the zomes.
@@ -133,56 +142,70 @@ pub struct Exchange {
 }
 
 impl UnytNetwork {
-    /// A network with one lane, one service unit and a 1% fee on the base unit.
-    pub async fn start() -> Result<Self> {
-        let local = LocalNetwork::start().await?;
-        let near = Sandbox::start_empty(&local).await?;
-        let admin = open(&near).await?;
-        // The DNA names its progenitor, so that key has to exist first.
-        let key = admin.generate_agent_pub_key().await?;
-        let name = key.to_string();
-        let progenitor = install(&near, &admin, "progenitor", Some(key), &name).await?;
-        let payer = install(&near, &admin, "payer", None, &name).await?;
-        // Not at the same time: two conductors compiling the zomes at once can take
-        // all the memory of a small machine.
-        let far = Sandbox::start_empty(&local).await?;
-        let payee = install(&far, &open(&far).await?, "payee", None, &name).await?;
-
-        define_network(&progenitor).await?;
-        let lane = define_lane(&progenitor).await?;
+    /// A network with one lane, one service unit and a 1% fee on the base unit. Each
+    /// name becomes an agent, whose app has that name too. The first is the progenitor.
+    pub async fn start(names: &[&str]) -> Result<Self> {
+        let mut conductors = Conductors::new().await?;
+        let mut agents: Vec<UnytAgent> = Vec::new();
+        for name in names {
+            let sandbox = conductors.add(name).await?;
+            let admin = open(sandbox).await?;
+            // The DNA names its progenitor, so that key has to exist first.
+            let key = admin.generate_agent_pub_key().await?;
+            let progenitor = agents.first().map_or(&key, |agent| &agent.key).to_string();
+            // This compiles the zomes, and ends before the next conductor starts.
+            agents.push(install(sandbox, &admin, name, Some(key), &progenitor).await?);
+        }
+        let progenitor = agents.first().context("a network needs an agent")?;
+        define_network(progenitor).await?;
+        let lane = define_lane(progenitor).await?;
         let network = Self {
-            sandboxes: [near, far],
-            progenitor,
-            payer,
-            payee,
+            agents,
             lane,
-            _local: local,
+            conductors,
         };
-        for agent in [&network.payer, &network.payee] {
-            until("the lane is visible", || async {
-                let lanes: Vec<Value> = agent.call("get_all_lane", ()).await?;
-                ensure!(
-                    lanes.len() == 1,
-                    "{} sees {} lanes",
-                    agent.app_id,
-                    lanes.len()
-                );
-                let _: Value = agent.call("get_current_global_definition", ()).await?;
-                Ok(())
-            })
-            .await?;
+        for name in names {
+            network.sees_the_lane(name).await?;
         }
         Ok(network)
     }
 
-    /// The payer gives 10 of the base unit and gets 5 of the service unit.
-    pub async fn exchange(&self, note: &str) -> Result<Exchange> {
-        let commitment: ActionHashB64 = self
-            .payer
+    pub fn agent(&self, name: &str) -> &UnytAgent {
+        let found = self.agents.iter().find(|agent| agent.app_id == name);
+        found.unwrap_or_else(|| panic!("no agent `{name}`"))
+    }
+
+    pub fn sandbox(&self, name: &str) -> &Sandbox {
+        self.conductors.get(name).expect("an agent's name")
+    }
+
+    /// Restarts one agent's conductor, and waits until the agent can be used again.
+    pub async fn restart(&mut self, name: &str) -> Result<()> {
+        self.conductors.restart(name).await?;
+        let agent = self.agents.iter_mut().find(|agent| agent.app_id == name);
+        agent.context("an agent's name")?.reconnect().await?;
+        self.sees_the_lane(name).await
+    }
+
+    async fn sees_the_lane(&self, name: &str) -> Result<()> {
+        let agent = self.agent(name);
+        until("the lane is visible", || async {
+            let lanes: Vec<Value> = agent.call("get_all_lane", ()).await?;
+            ensure!(lanes.len() == 1, "{name} sees {} lanes", lanes.len());
+            let _: Value = agent.call("get_current_global_definition", ()).await?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// `payer` gives 10 of the base unit to `payee`, and gets 5 of the service unit.
+    pub async fn exchange(&self, payer: &str, payee: &str, note: &str) -> Result<Exchange> {
+        let (payer, payee) = (self.agent(payer), self.agent(payee));
+        let commitment: ActionHashB64 = payer
             .call(
                 "create_commitment",
                 CommitmentInput {
-                    counterparty: self.payee.key.clone().into(),
+                    counterparty: payee.key.clone().into(),
                     amount: UnitMap::from(vec![(0, "-10"), (1, "5")]),
                     note: Some(note.to_owned()),
                     lane_definitions: vec![self.lane.clone()],
@@ -190,7 +213,7 @@ impl UnytNetwork {
             )
             .await?;
         let accept: ActionHashB64 = until("the commitment can be accepted", || {
-            self.payee.call(
+            payee.call(
                 "create_accept",
                 AcceptInput {
                     commitment: commitment.clone(),
@@ -200,7 +223,7 @@ impl UnytNetwork {
         })
         .await?;
         let receipt: ActionHashB64 = until("the accept can be receipted", || {
-            self.payer.call(
+            payer.call(
                 "create_receipt_for_accept",
                 ReceiptInput {
                     hash: accept.clone(),
@@ -285,16 +308,27 @@ async fn install(
             })
             .await?,
     );
-    let token = admin.issue_app_auth_token(app_id.to_owned().into()).await?;
-    let address = (Ipv4Addr::LOCALHOST, sandbox.app_port());
+    let app = connect(admin, app_id, sandbox.app_port(), &signer).await?;
     Ok(UnytAgent {
         app_id: app_id.to_owned(),
         admin_port: sandbox.admin_port(),
         app_port: sandbox.app_port(),
         key: cell.agent_pubkey().clone(),
         cell,
-        app: AppWebsocket::connect(address, token.token, signer.into(), None).await?,
+        signer,
+        app,
     })
+}
+
+async fn connect(
+    admin: &AdminWebsocket,
+    app_id: &str,
+    app_port: u16,
+    signer: &ClientAgentSigner,
+) -> Result<AppWebsocket> {
+    let token = admin.issue_app_auth_token(app_id.to_owned().into()).await?;
+    let address = (Ipv4Addr::LOCALHOST, app_port);
+    Ok(AppWebsocket::connect(address, token.token, signer.clone().into(), None).await?)
 }
 
 /// Publishes one agreement from the pinned library.

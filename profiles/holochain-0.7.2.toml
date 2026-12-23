@@ -1,16 +1,16 @@
-# Candidate: the same library line against the Holochain 0.7.3 conductor
-# (Holonix 818a7677). The library pins follow Unyt, so they do not move here.
-# This becomes the baseline once the tool 2 test passes on it.
+# Secondary: the same library line against the Holochain 0.7.2 conductor, which was the
+# baseline in Phase 1. `nix develop .#secondary` provides this toolchain. It is the way
+# back if 0.7.3 has to be withdrawn: see docs/upgrade-checklist.md.
 
 [profile]
-name = "holochain-0.7.3"
+name = "holochain-0.7.2"
 environment = "sandbox"            # sandbox | rehearsal | live
-holochain = "0.7.3"
+holochain = "0.7.2"
 holochain_client = "0.9.1"
 rave_engine = "0.16.0"
 
 [toolchain]
-hc = "0.7.3"
+hc = "0.7.2"
 lair_keystore = "0.9.0"
 rustc = "1.95.0"
 

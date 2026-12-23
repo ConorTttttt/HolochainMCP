@@ -3,8 +3,8 @@
 //! All of them have [`Effect::Write`], so `Registry::for_mcp` refuses a registry that
 //! holds any of them.
 
-use super::write_key::{check_passphrase, seal};
-use super::{default_write_path, store::Pending, AdminClient, AskPassphrase};
+use super::write_key::{check_passphrase, seal, Scope};
+use super::{default_write_path, store::Pending, AdminClient, AskPassphrase, BundlePin, PinBundle};
 use crate::credentials::check_dna;
 use crate::{default_path, AppClient, Credentials};
 use async_trait::async_trait;
@@ -27,9 +27,13 @@ const OPERATION: Duration = Duration::from_secs(120);
 const ATTENDED: Duration = Duration::from_secs(15 * 60);
 
 /// Adds the operations that a person runs. For the `hctk` command line only.
-pub fn register(registry: &mut Registry, ask: Arc<dyn AskPassphrase>) -> Result<(), ToolError> {
+pub fn register(
+    registry: &mut Registry,
+    ask: Arc<dyn AskPassphrase>,
+    bundles: Arc<dyn PinBundle>,
+) -> Result<(), ToolError> {
     registry.register(GrantCreate)?;
-    registry.register(GrantCreateWrite(ask))?;
+    registry.register(GrantCreateWrite { ask, bundles })?;
     registry.register(GrantTest)?;
     registry.register(TokenRefresh)
 }
@@ -246,7 +250,10 @@ fn key_lost(path: &std::path::Path, error: &std::io::Error) -> ToolError {
     .with_hint("Its key is lost, so nobody can use that grant. Create another.")
 }
 
-struct GrantCreateWrite(Arc<dyn AskPassphrase>);
+struct GrantCreateWrite {
+    ask: Arc<dyn AskPassphrase>,
+    bundles: Arc<dyn PinBundle>,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -255,6 +262,10 @@ struct GrantCreateWriteIn {
     admin_port: u16,
     /// Installed app ID, if the profile does not name one
     app_id: Option<String>,
+    /// Directory of a bundle whose writes the key may approve. Repeat it for each one.
+    /// A bundle that is built again with changes needs a new key
+    #[serde(default)]
+    bundle: Vec<String>,
     /// Where to keep the sealed key, if not in the default place
     write_key: Option<String>,
     /// Commit another grant and overwrite the existing key
@@ -274,6 +285,8 @@ struct WriteSummary {
     signing_key: String,
     /// Every function that the key can call, by zome.
     functions: BTreeMap<String, Vec<String>>,
+    /// The only bundles whose writes it can approve.
+    bundles: Vec<BundlePin>,
 }
 
 #[async_trait]
@@ -285,8 +298,8 @@ impl Operation for GrantCreateWrite {
         const META: &OpMeta = &OpMeta::new(
             "grant.create_write",
             "Create a second key, sealed with a passphrase, that can call only the profile's \
-             write functions. `hctk approve` uses it. Writes one grant to the agent's source \
-             chain. Refused on a live profile, and for any function of a zome named `transactor`.",
+             write functions, for the bundles that --bundle names. `hctk approve` uses it. \
+             Writes one grant to the agent's source chain. Refused on a live profile, and for any function of a zome named `transactor`.",
             Effect::Write,
             ATTENDED,
         );
@@ -312,6 +325,12 @@ impl Operation for GrantCreateWrite {
             ))
             .with_hint("List them under [grant.write_functions]."));
         }
+        if input.bundle.is_empty() {
+            return Err(ToolError::invalid_input(
+                "a write key needs at least one bundle, or it could approve nothing",
+            )
+            .with_hint("Pass --bundle with the directory that `hctk happ build` wrote."));
+        }
         let path = match input.write_key {
             Some(path) => path.into(),
             None => default_write_path(cx)?,
@@ -326,6 +345,14 @@ impl Operation for GrantCreateWrite {
             ));
         }
         let (admin, cell_id) = open_cell(cx, input.admin_port, &app_id, &grant.role).await?;
+        let dna_hash = cell_id.dna_hash().to_string();
+        let mut bundles: Vec<BundlePin> = Vec::new();
+        for directory in &input.bundle {
+            let pin = self.bundles.pin(cx, directory.as_ref(), &dna_hash)?;
+            if !bundles.contains(&pin) {
+                bundles.push(pin);
+            }
+        }
         let mut review = format!(
             "New write key for `{app_id}` ({}), agent {}.\nIt will be able to call:\n",
             profile.environment(),
@@ -334,24 +361,35 @@ impl Operation for GrantCreateWrite {
         for (zome, functions) in &grant.write_functions {
             review.push_str(&format!("  {zome}: {}\n", functions.join(", ")));
         }
-        let passphrase = self.0.ask(&review, true).await?;
+        review.push_str("It will approve writes of these bundles only:\n");
+        for pin in &bundles {
+            review.push_str(&format!("  {}: SHA-256 {}\n", pin.name, pin.sha256));
+        }
+        let passphrase = self.ask.ask(&review, true).await?;
         check_passphrase(&passphrase)?;
 
         // Last, because it cannot be undone.
         let pending = Pending::open(&path)?;
         let functions = &grant.write_functions;
         let signing = admin.authorise(&cell_id, functions).await?;
-        let text = seal(cx, &app_id, &cell_id, functions, &signing, &passphrase)?;
+        let scope = Scope {
+            app_id: &app_id,
+            cell_id: &cell_id,
+            functions,
+            bundles: &bundles,
+        };
+        let text = seal(cx, &scope, &signing, &passphrase)?;
         pending
             .save(&text, input.replace)
             .map_err(|e| key_lost(&path, &e))?;
         Ok(WriteSummary {
             write_key: path.display().to_string(),
             app_id,
-            dna_hash: cell_id.dna_hash().to_string(),
+            dna_hash,
             agent: cell_id.agent_pubkey().to_string(),
             signing_key: signing.signing_agent_key.to_string(),
             functions: functions.clone(),
+            bundles,
         })
     }
 }
@@ -500,10 +538,16 @@ mod tests {
         }
     }
 
+    impl PinBundle for Nobody {
+        fn pin(&self, _: &Ctx, _: &std::path::Path, _: &str) -> Result<BundlePin, ToolError> {
+            panic!("asked for a bundle")
+        }
+    }
+
     #[test]
     fn mcp_refuses_every_operation_here() {
         let mut all = Registry::new();
-        register(&mut all, Arc::new(Nobody)).unwrap();
+        register(&mut all, Arc::new(Nobody), Arc::new(Nobody)).unwrap();
         let names: Vec<String> = all.iter().map(|op| op.meta().name.to_string()).collect();
         assert_eq!(
             names,
@@ -563,10 +607,15 @@ mod tests {
         let input = GrantCreateWriteIn {
             admin_port: 1,
             app_id: Some("app".into()),
+            bundle: vec!["/nonexistent/bundle".into()],
             write_key: Some("/nonexistent/write.json".into()),
             replace: false,
         };
-        let error = GrantCreateWrite(Arc::new(Nobody)).run(&cx, input).await;
+        let error = GrantCreateWrite {
+            ask: Arc::new(Nobody),
+            bundles: Arc::new(Nobody),
+        };
+        let error = error.run(&cx, input).await;
         assert_eq!(error.err().unwrap().code, ErrorCode::PolicyDenied);
     }
 }

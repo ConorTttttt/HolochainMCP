@@ -249,6 +249,10 @@ fn supervise(dir: &Path, arguments: impl FnOnce(&mut Command)) -> Result<Child> 
     arguments(&mut command);
     command
         .current_dir(dir)
+        // glibc otherwise keeps a heap for each thread, and compiling the zomes fills them
+        // all. This took the peak of a Unyt conductor on 12 cores from over 2.2 GiB to
+        // 1.3 GiB, and no longer to run.
+        .env("MALLOC_ARENA_MAX", "2")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

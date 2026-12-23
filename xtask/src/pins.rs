@@ -1,4 +1,4 @@
-//! Checks that need the whole dependency graph.
+//! Checks that need the whole dependency graph. `sources` has the ones that read files.
 
 use anyhow::{ensure, Context, Result};
 use hctk_docs_index::pins;
@@ -39,6 +39,7 @@ pub fn check(root: &Path) -> Result<()> {
     problems.extend(check_folders(&metadata, root)?);
     problems.extend(check_profiles(&metadata, root)?);
     problems.extend(check_server(root)?);
+    problems.extend(crate::sources::check(root)?);
     ensure!(problems.is_empty(), "{}", problems.join("\n"));
     println!("pins and dependency rules hold");
     Ok(())

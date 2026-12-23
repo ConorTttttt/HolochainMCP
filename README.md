@@ -17,17 +17,42 @@ Two programs, built from one registry of operations:
 
 ```bash
 nix develop
-cargo xtask check-pins && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo xtask index build && cargo xtask unyt fetch
-TMPDIR=/mnt/holochain/tmp CARGO_BUILD_JOBS=2 cargo nextest run --locked
-nix develop .#candidate   # the same tests on Holochain 0.7.3
+cargo xtask check-pins && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+export TMPDIR=/path/on/a/large/disk CARGO_BUILD_JOBS=2
+cargo xtask preflight && cargo nextest run --locked       # on Holochain 0.7.3
 ```
+
+The conductor tests also run on the secondary line, Holochain 0.7.2:
+
+```bash
+nix develop .#secondary
+TMPDIR=/path/on/a/large/disk cargo nextest run --locked -E 'group(sandbox)'
+```
+
+`preflight` checks `TMPDIR`, disk space, memory and the Unyt files, and starts nothing. One
+test runs three conductors, which need about 3.4 GiB of memory. Set `TMPDIR` inside the Nix
+shell, which replaces the one from outside.
 
 ## Documents
 
 - [Phase 1 engineering plan](docs/Holochain%20and%20Unyt%20MCP%20toolkit%20Phase%201%20engineering%20plan.md)
 - [Connecting Claude Code and Claude Desktop](docs/mcp-clients.md)
 - [Manual smoke test](docs/smoke-test.md)
+- [Upgrade checklist](docs/upgrade-checklist.md)
+
+## Approving a write
+
+```bash
+hctk happ build notes.yaml dist
+hctk grant create_write <admin-port> --bundle dist   # once; asks for a new passphrase
+hctk approve <approval-id>                           # shows the write, then asks
+hctk approval verify [--full]                        # checks the signed receipts
+```
+
+A write key names the bundles that it is for, by digest. Building a bundle again with changes
+needs a new key, from `create_write --replace`, which commits one more grant. So does a key
+from Phase 1, which has an older format.
 
 ## Security boundaries
 
@@ -37,4 +62,12 @@ nix develop .#candidate   # the same tests on Holochain 0.7.3
 - A payment draft is a link. A person submits it in Unyt, which signs with its own keys.
 - `hctk-mcp` never links the admin or execute features, and refuses to start with a
   write operation registered.
+- `hctk approve` refuses a bundle that the write key does not name, before it asks for the
+  passphrase. Each approved write leaves a signed receipt, so putting an old record back
+  does not make its approval work again.
+- Receipts cannot show that the newest ones, or all of them, were deleted. `hctk approve`
+  prints how many there are and the last one: check that against what you remember.
+- The app token alone can commit a grant for direct signals, on Holochain 0.7.2 and 0.7.3.
+  `cargo xtask check-pins` keeps that request out of the code, but not out of the hands of
+  someone who has the token.
 - The credentials file must stay out of the assistant's reach: it can write to the chain.

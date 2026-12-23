@@ -6,10 +6,13 @@
 //! A record is protected against mistakes and stale screens, and not against someone
 //! who can write to its directory: the digests have no key. That person still needs the
 //! passphrase of the write key, and the person who has it sees what is in the record.
+//! What does have a key is the chain of [`Receipt`]s, which outlives a changed record.
 
 #[cfg(any(feature = "execute", test))]
 mod execute;
 mod ops;
+#[cfg(any(feature = "execute", test))]
+mod receipt;
 mod store;
 
 #[cfg(any(feature = "execute", test))]
@@ -17,6 +20,8 @@ pub use execute::Claim;
 pub use ops::register;
 #[cfg(any(feature = "execute", test))]
 pub use ops::register_reject;
+#[cfg(any(feature = "execute", test))]
+pub use receipt::{Chain, Receipt, Receipts};
 pub use store::{Request, Store};
 
 use chrono::{DateTime, SecondsFormat, Utc};

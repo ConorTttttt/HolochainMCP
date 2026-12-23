@@ -72,6 +72,26 @@ pub fn fetch(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Checks what [`fetch`] left, without the network. Someone can have edited a file since.
+pub fn verify(root: &Path) -> Result<String> {
+    let from = root.join(".hctk/unyt");
+    let again = "run `cargo xtask unyt fetch`";
+    for (_, name, expected) in FILES {
+        let path = from.join(name);
+        let found = digest(&path).with_context(|| format!("{name} is missing: {again}"))?;
+        ensure!(
+            found == expected,
+            "{} has SHA-256 {found}, not {expected}: {again}",
+            path.display()
+        );
+    }
+    for template in TEMPLATES {
+        let code = from.join(template).join("execution_code.rhai");
+        ensure!(code.is_file(), "{} is missing: {again}", code.display());
+    }
+    Ok(format!("{} are the pinned ones", from.display()))
+}
+
 fn digest(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
     Ok(format!("{:x}", Sha256::digest(bytes)))

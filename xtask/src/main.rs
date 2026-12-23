@@ -2,6 +2,8 @@
 
 mod index;
 mod pins;
+mod preflight;
+mod sources;
 mod unyt;
 
 use anyhow::{Context, Result};
@@ -27,8 +29,11 @@ enum Command {
         #[command(subcommand)]
         command: UnytCommand,
     },
-    /// Check the version pins and the dependency rules between folders
+    /// Check the version pins, the dependency rules between folders, the names that
+    /// sources may use and the list of Unyt functions. Needs the index
     CheckPins,
+    /// Check TMPDIR, disk space, memory and the Unyt files before a long test run
+    Preflight,
 }
 
 #[derive(Subcommand)]
@@ -83,5 +88,6 @@ fn main() -> Result<()> {
             command: UnytCommand::Fetch,
         } => unyt::fetch(&root()?),
         Command::CheckPins => pins::check(&root()?),
+        Command::Preflight => preflight::check(&root()?),
     }
 }

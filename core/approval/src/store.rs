@@ -199,22 +199,29 @@ impl Store {
         append().map_err(|e| cannot("write", &path, &e))
     }
 
+    #[cfg(any(feature = "execute", test))]
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn records(&self) -> PathBuf {
         self.root.join("approvals")
     }
 
     /// Refuses an id that could name a file elsewhere.
     pub(crate) fn file(&self, id: &str, extension: &str) -> Result<PathBuf, ToolError> {
-        let valid = id.strip_prefix(PREFIX).is_some_and(|rest| {
-            rest.len() == ID_CHARS && rest.bytes().all(|b| ALPHABET.contains(&b))
-        });
-        if !valid {
+        if !is_id(id) {
             return Err(ToolError::invalid_input(format!(
                 "expected an approval id: `{PREFIX}` and {ID_CHARS} letters and digits"
             )));
         }
         Ok(self.records().join(format!("{id}.{extension}")))
     }
+}
+
+pub(crate) fn is_id(text: &str) -> bool {
+    text.strip_prefix(PREFIX)
+        .is_some_and(|rest| rest.len() == ID_CHARS && rest.bytes().all(|b| ALPHABET.contains(&b)))
 }
 
 fn new_id(now: DateTime<Utc>) -> Result<String, ToolError> {

@@ -2,6 +2,8 @@
 
 mod approve;
 mod happ_call;
+mod pins;
+mod receipts;
 mod terminal;
 mod verify;
 
@@ -215,11 +217,16 @@ fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolEr
     hctk_payment_draft::register(&mut registry, source)?;
     hctk_agreement_kit::register(&mut registry, access.templates)?;
     let terminal = Arc::new(terminal::Terminal);
-    hctk_conductor_client::admin::register(&mut registry, terminal.clone())?;
+    hctk_conductor_client::admin::register(
+        &mut registry,
+        terminal.clone(),
+        Arc::new(pins::Bundles),
+    )?;
     hctk_happ_manifest::register_files(&mut registry, access.profile)?;
     registry.register(verify::Verify)?;
     hctk_approval::register(&mut registry)?;
     hctk_approval::register_reject(&mut registry)?;
+    registry.register(receipts::Verify(terminal.clone()))?;
     registry.register(approve::Approve(terminal))?;
     Ok(registry)
 }
