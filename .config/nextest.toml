@@ -8,6 +8,6 @@
 sandbox = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "package(hctk-test-harness) | binary(agreement_links) | (package(hctk-lab) & binary(lab)) | binary(approvals) | binary(recordings) | binary(scoped_grants) | binary(tool2_runtime) | binary(tool3_unyt) | binary(tool4_happ)"
+filter = "package(hctk-test-harness) | binary(agreement_links) | (package(hctk-lab) & binary(lab)) | binary(approvals) | binary(recordings) | binary(scoped_grants) | binary(standalone) | binary(tool2_runtime) | binary(tool3_unyt) | binary(tool4_happ)"
 test-group = "sandbox"
 slow-timeout = { period = "60s", terminate-after = 10 }

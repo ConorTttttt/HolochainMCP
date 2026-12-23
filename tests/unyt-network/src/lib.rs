@@ -5,6 +5,7 @@
 //! it can only ever reach the conductors that it starts.
 
 mod flows;
+mod standalone;
 
 pub use flows::{amount, Agreement};
 
@@ -23,8 +24,8 @@ use hctk_unyt_types::engine::{InitializeGlobalDefinition, LaneInit, NewUnit, Uni
 use hctk_unyt_types::Fraction;
 use holo_hash::{ActionHash, ActionHashB64, AgentPubKey};
 use holochain_client::{
-    AdminWebsocket, AllowedOrigins, AppWebsocket, AuthorizeSigningCredentialsPayload, CellId,
-    CellInfo, ClientAgentSigner, ExternIO, InstallAppPayload, ZomeCallTarget,
+    AdminWebsocket, AllowedOrigins, AppInfo, AppWebsocket, AuthorizeSigningCredentialsPayload,
+    CellId, CellInfo, ClientAgentSigner, ExternIO, InstallAppPayload, ZomeCallTarget,
 };
 use holochain_types::app::{AppBundleSource, RoleSettings};
 use holochain_zome_types::prelude::Timestamp;
@@ -42,6 +43,7 @@ pub const UNYT_ZOME: &str = "transactor";
 pub const LANE: &str = "Test lane";
 pub const SERVICE_UNIT: &str = "SVC";
 
+const NETWORK_SEED: &str = "hctk-test";
 /// Long enough that no definition expires during a test.
 const WINDOW: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const VISIBLE: Duration = Duration::from_secs(60);
@@ -185,8 +187,18 @@ impl UnytNetwork {
         Self::with_fee_trigger(names, "1000").await
     }
 
+    /// The same, and `standalone` joins last. Its conductor and its app are set up with the
+    /// commands and the files that docs/unyt-standalone.md gives to a person.
+    pub async fn start_with_standalone(names: &[&str], standalone: &str) -> Result<Self> {
+        Self::build(names, Some(standalone), "1000").await
+    }
+
     /// The same, but Unyt collects an agent's fees once it owes this much.
     pub async fn with_fee_trigger(names: &[&str], trigger: &str) -> Result<Self> {
+        Self::build(names, None, trigger).await
+    }
+
+    async fn build(names: &[&str], standalone: Option<&str>, trigger: &str) -> Result<Self> {
         let mut conductors = Conductors::new().await?;
         let mut agents: Vec<UnytAgent> = Vec::new();
         for name in names {
@@ -198,6 +210,12 @@ impl UnytNetwork {
             // This compiles the zomes, and ends before the next conductor starts.
             agents.push(install(sandbox, &admin, name, Some(key), &progenitor).await?);
         }
+        if let Some(name) = standalone {
+            let first = agents.first().context("a network needs an agent")?;
+            let progenitor = first.key.to_string();
+            let sandbox = conductors.add_standalone(name).await?;
+            agents.push(standalone::install(sandbox, name, &progenitor).await?);
+        }
         let progenitor = agents.first().context("a network needs an agent")?;
         define_network(progenitor, trigger).await?;
         let lane = define_lane(progenitor).await?;
@@ -206,7 +224,7 @@ impl UnytNetwork {
             lane,
             conductors,
         };
-        for name in names {
+        for name in names.iter().copied().chain(standalone) {
             network.sees_the_lane(name).await?;
         }
         Ok(network)
@@ -289,7 +307,7 @@ async fn install(
     progenitor: &str,
 ) -> Result<UnytAgent> {
     let modifiers = serde_json::from_value(json!({
-        "network_seed": "hctk-test",
+        "network_seed": NETWORK_SEED,
         "properties": { "progenitor_pubkey": progenitor },
     }))?;
     let settings = RoleSettings::Provisioned {
@@ -309,6 +327,12 @@ async fn install(
         })
         .await?;
     admin.enable_app(app_id.to_owned()).await?;
+    authorize(sandbox, admin, app).await
+}
+
+/// Gives the test a key that may call everything, for an app that is installed.
+async fn authorize(sandbox: &Sandbox, admin: &AdminWebsocket, app: AppInfo) -> Result<UnytAgent> {
+    let app_id = &app.installed_app_id;
     let cell = match app.cell_info[UNYT_ROLE].first() {
         Some(CellInfo::Provisioned(cell)) => cell.cell_id.clone(),
         other => anyhow::bail!("{app_id} has no cell: {other:?}"),

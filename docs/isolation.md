@@ -210,7 +210,8 @@ Start with the question that settles it, which changes nothing:
 | B5 | Part A again, with your own user in place of `conductor` in `isolation.nft`, and the assistant as `assistant` | The same results as in part A |
 
 **If B1 is a no-go**, the way forward is a conductor of its own, run as `conductor` with the
-Unyt hApp and an agent of its own. Part A covers its isolation. Whether such an agent can join
+Unyt hApp and an agent of its own: see [unyt-standalone.md](unyt-standalone.md). Part A covers
+its isolation. Whether such an agent can join
 the Unyt Sandbox network is a separate question, and we have not tested it. The other way is to
 ask Unyt for an admin interface that a person can turn on.
 

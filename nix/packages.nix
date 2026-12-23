@@ -130,8 +130,10 @@ let
     fileset = lib.fileset.unions [
       ../README.md
       ../contrib/isolation
+      ../contrib/standalone
       ../docs/isolation.md
       ../docs/mcp-clients.md
+      ../docs/unyt-standalone.md
     ];
   };
 

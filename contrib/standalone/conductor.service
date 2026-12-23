@@ -1,0 +1,31 @@
+# A standalone Holochain conductor. contrib/isolation expects this name.
+
+[Unit]
+Description=Holochain conductor
+# Not `Requires=`: the conductor connects again by itself after Lair restarts.
+Wants=lair.service network-online.target
+After=lair.service network-online.target
+
+[Service]
+User=conductor
+WorkingDirectory=/var/lib/conductor
+ExecStart=/usr/local/bin/holochain --piped --config-path /var/lib/conductor/conductor-config.yaml
+StandardInput=file:/var/lib/conductor/passphrase
+StandardOutput=journal
+# Compiling the Unyt zomes otherwise takes over 2 GiB on a machine with many cores.
+Environment=MALLOC_ARENA_MAX=2
+# Lair can take a moment to answer, and the first attempts then fail.
+Restart=on-failure
+RestartSec=2
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/conductor
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target
