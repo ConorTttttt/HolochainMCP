@@ -6,7 +6,7 @@ use hctk_conductor_client::admin::AdminClient;
 use std::fs::File;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -18,6 +18,20 @@ pub const ROLE: &str = "fixture";
 
 /// Where an empty sandbox keeps its conductor, inside its own directory.
 const CONDUCTOR: &str = "conductor";
+
+/// What docs/unyt-standalone.md tells a person to fill in, so that the tests run it.
+const STANDALONE_CONFIG: &str = include_str!("../../../contrib/standalone/conductor-config.yaml");
+
+/// Runs a conductor beside a Lair of its own, as the units in `contrib/standalone` do.
+/// Lair's socket file outlives it, so only its log says that it is ready.
+const STANDALONE: &str = r#"
+lair-keystore --lair-root lair server --piped <passphrase >lair.log 2>&1 &
+until grep -q 'lair-keystore running' lair.log; do
+    kill -0 "$!" || { cat lair.log; exit 1; }
+    sleep 0.1
+done
+exec holochain --piped --config-path conductor/conductor-config.yaml
+"#;
 
 const START_DEADLINE: Duration = Duration::from_secs(90);
 const STOP_DEADLINE: Duration = Duration::from_secs(15);
@@ -48,6 +62,8 @@ pub struct Sandbox {
     supervisor: Option<Child>,
     /// Whether the fixture app is in it, and so has to be ready too.
     fixture: bool,
+    /// Whether it runs without `hc sandbox`, and with a Lair of its own.
+    standalone: bool,
     // Last, so that the conductor has stopped before its files go.
     dir: TempDir,
 }
@@ -96,6 +112,45 @@ impl Sandbox {
         Ok(sandbox)
     }
 
+    /// The same, but set up as docs/unyt-standalone.md says: the stock `holochain`
+    /// program, the configuration in `contrib/standalone`, and Lair in its own process.
+    pub async fn start_standalone(network: &LocalNetwork) -> Result<Self> {
+        let mut sandbox = Self::prepare(false)?;
+        sandbox.standalone = true;
+        let root = sandbox.dir.path().to_owned();
+        for name in ["lair", CONDUCTOR, "data"] {
+            std::fs::create_dir(root.join(name))?;
+        }
+        let lair = |arguments: &[&str]| -> Result<String> {
+            let output = Command::new("lair-keystore")
+                .args(["--lair-root", "lair"])
+                .args(arguments)
+                .current_dir(&root)
+                .stdin(File::open(root.join("passphrase"))?)
+                .output()
+                .context("cannot run lair-keystore; use `nix develop`")?;
+            ensure!(
+                output.status.success(),
+                "`lair-keystore {arguments:?}` failed:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        };
+        lair(&["init", "--piped"])?;
+        let config = STANDALONE_CONFIG
+            .replace("@ROOT@", root.to_str().context("a path in UTF-8")?)
+            .replace("@LAIR_URL@", &lair(&["url"])?)
+            .replace("@ADMIN_PORT@", &sandbox.admin_port.to_string())
+            .replace("@BOOTSTRAP_URL@", network.url())
+            .replace("@RELAY_URL@", network.url());
+        // Only a relay on this machine goes without TLS.
+        let plain = "  advanced:\n    irohTransport: { relayAllowPlainText: true }\n";
+        std::fs::write(sandbox.config(), config + plain)?;
+        hurry(&root)?;
+        sandbox.resume().await?;
+        Ok(sandbox)
+    }
+
     fn prepare(fixture: bool) -> Result<Self> {
         let dir = tempfile::Builder::new().prefix("hctk-sandbox-").tempdir()?;
         // In-process Lair wants a passphrase. This one protects nothing.
@@ -106,6 +161,7 @@ impl Sandbox {
             app_port,
             supervisor: None,
             fixture,
+            standalone: false,
             dir,
         })
     }
@@ -119,6 +175,12 @@ impl Sandbox {
     /// Starts the conductor again after [`Sandbox::stop`].
     pub async fn resume(&mut self) -> Result<()> {
         ensure!(self.supervisor.is_none(), "the sandbox is running");
+        if self.standalone {
+            self.spawn_program(|command| {
+                command.args(["sh", "-c", STANDALONE]);
+            })?;
+            return self.ready().await;
+        }
         // No `-p`: the app port was saved, and asking for it again fails with
         // `AddrInUse`. The admin port is not saved, so `spawn` repeats it.
         self.spawn(|command| {
@@ -158,16 +220,32 @@ impl Sandbox {
         self.dir.path()
     }
 
+    /// The conductor's configuration. `hc sandbox generate` puts it elsewhere.
+    pub fn config(&self) -> PathBuf {
+        self.dir
+            .path()
+            .join(CONDUCTOR)
+            .join("conductor-config.yaml")
+    }
+
+    /// The passphrase of the keystore, which protects nothing.
+    pub fn passphrase(&self) -> PathBuf {
+        self.dir.path().join("passphrase")
+    }
+
     fn spawn(&mut self, arguments: impl FnOnce(&mut Command)) -> Result<()> {
+        let port = format!("-f={}", self.admin_port);
+        self.spawn_program(|command| {
+            command.args(["hc", "sandbox", "--piped", &port]);
+            arguments(command);
+        })
+    }
+
+    fn spawn_program(&mut self, program: impl FnOnce(&mut Command)) -> Result<()> {
         let _ = std::fs::remove_file(self.dir.path().join("exited"));
         File::create(self.dir.path().join("conductor.log"))?;
         // `hc sandbox` keeps its list of sandboxes in the current directory.
-        let supervisor = supervise(self.dir.path(), |command| {
-            command
-                .args(["hc", "sandbox", "--piped"])
-                .arg(format!("-f={}", self.admin_port));
-            arguments(command);
-        })?;
+        let supervisor = supervise(self.dir.path(), program)?;
         self.supervisor = Some(supervisor);
         Ok(())
     }
@@ -183,7 +261,7 @@ impl Sandbox {
             };
             if let Ok(status) = std::fs::read_to_string(self.dir.path().join("exited")) {
                 bail!(
-                    "`hc sandbox` ended with status {}; are you in `nix develop`?\n{}",
+                    "the conductor ended with status {}; are you in `nix develop`?\n{}",
                     status.trim(),
                     self.log()
                 );

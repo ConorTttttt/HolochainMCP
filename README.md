@@ -93,6 +93,7 @@ shell, which replaces the one from outside.
 - [Phase 1 engineering plan](docs/Holochain%20and%20Unyt%20MCP%20toolkit%20Phase%201%20engineering%20plan.md)
 - [Connecting Claude Code and Claude Desktop](docs/mcp-clients.md)
 - [Isolating the credentials from an assistant](docs/isolation.md)
+- [Unyt on a standalone conductor](docs/unyt-standalone.md)
 - [Manual smoke test](docs/smoke-test.md)
 - [Upgrade checklist](docs/upgrade-checklist.md)
 

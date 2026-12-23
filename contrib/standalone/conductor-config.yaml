@@ -1,0 +1,24 @@
+# A conductor of its own, with a keystore of its own. For Holochain 0.7.3.
+# Replace each @NAME@. docs/unyt-standalone.md says where each value comes from.
+
+data_root_path: @ROOT@/data
+
+# Lair runs beside the conductor, and not inside it, so that another program can ask it to
+# sign: the tools that join an authenticated network need that.
+keystore:
+  type: lair_server
+  connection_url: "@LAIR_URL@"
+
+# The default origin of Holochain's own clients. With `*`, a web page in any browser on
+# this machine could open the admin port. This does not stop a local program, which can
+# send any origin: the firewall rule in contrib/isolation does.
+admin_interfaces:
+  - driver:
+      type: websocket
+      port: @ADMIN_PORT@
+      allowed_origins: holochain_websocket
+
+# Keep this section last. Never leave the addresses out: the defaults are public servers.
+network:
+  bootstrap_url: "@BOOTSTRAP_URL@"
+  relay_url: "@RELAY_URL@"

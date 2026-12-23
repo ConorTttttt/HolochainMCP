@@ -26,13 +26,28 @@ impl Conductors {
 
     /// Starts an empty conductor for `name`, and waits until it answers.
     pub async fn add(&mut self, name: &str) -> Result<&Sandbox> {
+        self.vacant(name)?;
+        let sandbox = Sandbox::start_empty(&self.local).await;
+        self.keep(name, sandbox)
+    }
+
+    /// The same, with [`Sandbox::start_standalone`].
+    pub async fn add_standalone(&mut self, name: &str) -> Result<&Sandbox> {
+        self.vacant(name)?;
+        let sandbox = Sandbox::start_standalone(&self.local).await;
+        self.keep(name, sandbox)
+    }
+
+    fn vacant(&self, name: &str) -> Result<()> {
         ensure!(
             self.sandboxes.iter().all(|(other, _)| other != name),
             "`{name}` already has a conductor"
         );
-        let sandbox = Sandbox::start_empty(&self.local)
-            .await
-            .with_context(|| format!("the conductor of `{name}`"))?;
+        Ok(())
+    }
+
+    fn keep(&mut self, name: &str, sandbox: Result<Sandbox>) -> Result<&Sandbox> {
+        let sandbox = sandbox.with_context(|| format!("the conductor of `{name}`"))?;
         self.sandboxes.push((name.to_owned(), sandbox));
         self.get(name)
     }

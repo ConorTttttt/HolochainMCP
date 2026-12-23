@@ -1,0 +1,26 @@
+# The keystore of conductor.service. docs/unyt-standalone.md shows how to set it up.
+
+[Unit]
+Description=Lair keystore of the Holochain conductor
+
+[Service]
+User=conductor
+WorkingDirectory=/var/lib/conductor
+ExecStart=/usr/local/bin/lair-keystore --lair-root /var/lib/conductor/lair server --piped
+StandardInput=file:/var/lib/conductor/passphrase
+StandardOutput=journal
+Restart=on-failure
+RestartSec=2
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/conductor
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+
+[Install]
+WantedBy=multi-user.target
