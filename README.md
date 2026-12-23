@@ -15,8 +15,9 @@ Two programs, built from one registry of operations:
 
 ## Install
 
-For Linux on x86-64. Both programs are linked statically, so they need no library from the
-system. With Nix, from a checkout:
+For Linux on x86-64. Nix builds (`nix build .#hctk .#hctk-mcp`) link both programs statically
+against `musl`. The release archive (`nix build .#release`) contains the same binaries.
+With Nix, from a checkout:
 
 ```bash
 nix build .#default                       # result/bin/hctk, result/bin/hctk-mcp
@@ -25,14 +26,28 @@ nix build .#release                       # or a tarball and its SHA256SUMS, in 
 ```
 
 The first build compiles every dependency, and needs about 5 GB in the Nix store.
-Without Nix, use Rust 1.95 and build the two programs **one at a time**. Built together, Cargo
-gives the server the admin features of the command line.
+Without Nix, use Rust 1.95. Plain `cargo build --release` produces dynamically linked
+binaries. Build the two programs **one at a time**. Built together, Cargo gives the server
+the admin features of the command line.
 
 ```bash
 cargo build --release --locked -p hctk
 cargo build --release --locked -p hctk-mcp
+```
+
+To install for all users:
+
+```bash
 sudo install -D -m 755 -t /usr/local/bin target/release/hctk target/release/hctk-mcp
 sudo install -D -m 644 -t /usr/local/share/hctk/profiles profiles/*.toml
+```
+
+To install for your own user without `sudo`, put the programs and profiles under the same prefix:
+
+```bash
+install -D -m 755 -t "$HOME/.local/bin" target/release/hctk target/release/hctk-mcp
+install -D -m 644 -t "$HOME/.local/share/hctk/profiles" profiles/*.toml
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Then build the documentation index and connect a client:
