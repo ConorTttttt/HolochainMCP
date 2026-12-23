@@ -92,6 +92,15 @@ fn wire_error(error: Wire, effect: Effect, action: &str) -> ToolError {
         Wire::InternalError(text) if chain_is_busy(&text) => {
             unanswered(effect, action, ErrorCode::RequestTimeout, &text)
         }
+        // A write is left to the general case, because nothing may send it again.
+        Wire::InternalError(text) if effect != Effect::Write && cell_is_starting(&text) => {
+            ToolError::new(
+                ErrorCode::ConductorUnavailable,
+                format!("the conductor is still starting this cell, so it refused {action}"),
+            )
+            .with_hint("Try again in a moment.")
+            .with_context("reason", CELL_STARTING)
+        }
         Wire::InternalError(text)
         | Wire::RibosomeError(text)
         | Wire::DnaReadError(text)
@@ -105,6 +114,21 @@ fn wire_error(error: Wire, effect: Effect, action: &str) -> ToolError {
 /// The conductor gave up on its own source chain. The commit may have landed.
 fn chain_is_busy(text: &str) -> bool {
     ham::is_source_chain_pressure(&anyhow::anyhow!(text.to_owned()))
+}
+
+const CELL_STARTING: &str = "cell_starting";
+
+/// After a restart, the conductor opens its ports before it starts the cells. It refuses a
+/// call in between without running it.
+fn cell_is_starting(text: &str) -> bool {
+    let debug = text.contains("CellNotRunning(") && text.contains("NotStarted)");
+    debug || text.contains("the cell has not finished starting")
+}
+
+/// Whether this error means that the same read will work in a moment.
+pub(crate) fn is_starting(error: &ToolError) -> bool {
+    let reason = error.context.get("reason");
+    reason.is_some_and(|reason| reason == CELL_STARTING)
 }
 
 /// The reason in an unauthorised reply, and what to do about it.
@@ -187,6 +211,22 @@ mod tests {
         assert_eq!(read.exit_code(), 5);
         let write = conductor_error(elapsed().await, Effect::Write, "granting");
         assert_eq!(write.code, ErrorCode::OutcomeUnknown);
+    }
+
+    #[test]
+    fn a_cell_that_is_starting_is_worth_waiting_for_unless_it_was_a_write() {
+        // The text that holochain 0.7.2 sent.
+        let call = "Conductor returned an error while using a ConductorApi: CellNotRunning(\
+                    CellId(DnaHash(uhC0k), AgentPubKey(uhCAk))";
+        let starting = || Wire::InternalError(format!("{call}, NotStarted)"));
+        let error = wire(starting(), READ);
+        assert_eq!(error.code, ErrorCode::ConductorUnavailable);
+        assert_eq!(error.retry, hctk_ops::Retry::AfterBackoff);
+        assert!(is_starting(&error));
+        assert!(!is_starting(&wire(starting(), Effect::Write)));
+        // Waiting does not help here.
+        let disabled = Wire::InternalError(format!("{call}, CloneCellDisabled)"));
+        assert_eq!(wire(disabled, READ).code, ErrorCode::ZomeError);
     }
 
     #[test]
