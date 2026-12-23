@@ -369,6 +369,53 @@ async fn a_peer_that_is_behind_neither_breaks_an_audit_nor_shortens_the_checkpoi
     assert!(report.complete && report.findings.is_empty(), "{report:?}");
 }
 
+/// Then only the record that the network names shows that a checkpoint is of this chain.
+#[tokio::test]
+async fn a_checkpoint_is_known_by_the_head_if_the_newest_page_has_no_transaction() {
+    let account = |balance, rounds, links| {
+        let mut account = Synthetic::new();
+        account.balance = balance;
+        let mut account = account.rounds(rounds);
+        (0..links).for_each(|_| account.link());
+        account
+    };
+    // An account without any transaction, and one whose last was long ago.
+    for (rounds, links, length) in [(0, 1, 8), (2, 30, 45)] {
+        let mut ours = account(0, rounds, links);
+        let (book, reading) = ours.read(None).await;
+        assert_eq!((reading.records_read, book.complete), (length, true));
+        let records = |book: &Book| saved(book).chain.unwrap().records;
+        let kept = records(&book);
+
+        // An up-to-date peer, and then one that is a record behind.
+        for position in [length - 1, length - 2] {
+            let id = ours.records[position].action_address().clone();
+            ours.head = Some((position as u32, id));
+            let (with, reading) = ours.read(Some(saved(&book))).await;
+            let used = (reading.checkpoint, reading.records_read);
+            assert_eq!(used, (Checkpoint::Used, 0));
+            assert_eq!(reading.records_from_checkpoint, length);
+            assert_eq!(records(&with), kept, "the checkpoint changed");
+        }
+    }
+
+    // The network names a record that nobody here has, at a position that the checkpoint
+    // has. Only the hash tells them apart.
+    let (mut ours, other) = (account(0, 2, 30), account(1_000, 2, 30));
+    let (book, _) = ours.read(None).await;
+    let (named, top) = (other.head.unwrap(), ours.head.unwrap());
+    assert_eq!(named.0, top.0);
+    assert_ne!(named.1, top.1);
+    ours.head = Some(named);
+    let (with, reading) = ours.read(Some(saved(&book))).await;
+    assert_eq!(reading.checkpoint, Checkpoint::DoesNotFit);
+    assert_eq!(reading.records_from_checkpoint, 0);
+    assert!(
+        resting(&with).is_none(),
+        "this would replace the checkpoint"
+    );
+}
+
 #[tokio::test]
 async fn a_checkpoint_of_another_chain_is_not_used() {
     let (other, _) = Synthetic::new().opening(5).rounds(4).read(None).await;

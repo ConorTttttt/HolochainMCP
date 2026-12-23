@@ -216,7 +216,9 @@ impl<'a> Walk<'a> {
         }
         // Nothing is newer than the checkpoint.
         let known = |tx: &Transaction| walk.earlier.contains(&tx.id.clone().into());
-        walk.fits |= walk.found.is_empty() && newest.items.iter().any(known);
+        // The newest page can be without a transaction. Then only the network names a record.
+        let head_known = head.is_some_and(|(_, hash)| walk.earlier.contains(hash));
+        walk.fits |= walk.found.is_empty() && (head_known || newest.items.iter().any(known));
         Ok(walk)
     }
 
