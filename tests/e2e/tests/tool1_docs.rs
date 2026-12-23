@@ -358,7 +358,7 @@ fn a_profile_that_mixes_environments_stops_the_launch() {
 fn a_missing_index_stops_the_server_but_not_the_version_check() {
     let server = hctk_mcp(&["serve", "docs", "--index", "/nonexistent/index.json"]);
     assert_eq!((server.exit_code, server.stdout.as_str()), (2, ""));
-    assert!(server.stderr.contains("cargo xtask index build"));
+    assert!(server.stderr.contains("hctk index build"));
 
     let stubs = Stubs::new("no-index", "0.7.3");
     let args = ["compat", "check", "--index", "/nonexistent/index.json"];

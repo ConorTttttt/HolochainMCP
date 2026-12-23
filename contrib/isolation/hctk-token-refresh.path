@@ -1,0 +1,13 @@
+# Only for a conductor that has no systemd unit. It runs the refresh when a file changes that
+# the conductor writes as it starts. `hc sandbox` writes `.hc_live_0`, with its admin port, in
+# the directory that it was started in.
+
+[Unit]
+Description=Refresh the app token of hctk when the conductor starts
+
+[Path]
+PathChanged=/var/lib/conductor/.hc_live_0
+Unit=hctk-token-refresh.service
+
+[Install]
+WantedBy=multi-user.target

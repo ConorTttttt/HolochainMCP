@@ -7,7 +7,7 @@ confuses them.
 
 | Group | Command | Needs |
 | --- | --- | --- |
-| docs | `hctk-mcp serve docs` | the index from `cargo xtask index build` |
+| docs | `hctk-mcp serve docs` | the index from `hctk index build` |
 | runtime | `hctk-mcp serve runtime --credentials <FILE>` | a read key from `hctk grant create` |
 | unyt | `hctk-mcp serve unyt --credentials <FILE>` | the same; includes `unyt.payment.draft` and `unyt.draft_match` |
 | agreements | `hctk-mcp serve agreements --templates <DIR>` | a directory of templates; no network |
@@ -16,43 +16,65 @@ confuses them.
 Every group also takes `--profile <NAME|PATH>` (default `unyt-1.0`).
 
 **Keep the credentials file out of the assistant's reach.** Anyone who can read it can
-write to the chain. Do not put it inside a folder that the assistant can open, and on a
-live profile run the assistant under another operating-system user or in a container.
+write to the chain. An assistant that runs as your own user can read every file of yours.
+[isolation.md](isolation.md) shows how to start the server as another user, and `hctk doctor`
+tests it.
+
+## Print the configuration
+
+`hctk mcp-config` prints what a client needs, and changes nothing. Every path in it is
+absolute, because a client starts the server from any directory and without your shell's
+`PATH` or `HCTK_*` variables.
+
+```bash
+hctk mcp-config docs --client claude-code
+hctk mcp-config unyt --client claude-code --profile /etc/hctk/profiles/unyt-rehearsal.toml
+hctk mcp-config agreements --client claude-code --templates smart_agreement_library/library
+hctk mcp-config happ --client claude-desktop --bundle dist
+```
+
+The server is `unyt` if you name none. `--credentials` is needed only if the file is not in the
+default place, `~/.local/state/hctk/<environment>/<profile>.json`. `--command` names another
+`hctk-mcp` than the one beside `hctk`. Notes go to standard error, so the output can be piped.
 
 ## Claude Code
 
-`.mcp.json` in the project, or `claude mcp add`:
+`--client claude-code` prints one command. Read it, then run it:
+
+```bash
+claude mcp add hctk-docs-sandbox -- /usr/local/bin/hctk-mcp serve docs --profile unyt-1.0
+```
+
+It adds the server for you, in the current project. Add `--scope user` before the name for all
+projects. `claude mcp list` then shows whether it connects.
+
+With `--sudo-user hctk`, the server runs as that user:
+
+```bash
+claude mcp add hctk-unyt-rehearsal -- sudo -n -u hctk /usr/local/bin/hctk-mcp serve unyt --profile /etc/hctk/profiles/unyt-rehearsal.toml
+```
+
+This needs a `sudoers` rule with exactly the same command line, which `mcp-config` prints on
+standard error. It also warns about each file that a user other than root can change.
+
+## Claude Desktop
+
+`--client claude-desktop` prints JSON for `claude_desktop_config.json` (macOS:
+`~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`):
 
 ```json
 {
   "mcpServers": {
     "hctk-docs-sandbox": {
-      "command": "/path/to/hctk-mcp",
+      "command": "/usr/local/bin/hctk-mcp",
       "args": ["serve", "docs", "--profile", "unyt-1.0"]
-    },
-    "hctk-unyt-rehearsal": {
-      "command": "/path/to/hctk-mcp",
-      "args": ["serve", "unyt", "--profile", "/etc/hctk/unyt-rehearsal.toml",
-               "--credentials", "/home/hctk/.local/state/hctk/rehearsal/unyt.json"]
-    },
-    "hctk-agreements-sandbox": {
-      "command": "/path/to/hctk-mcp",
-      "args": ["serve", "agreements", "--templates", "/path/to/smart_agreement_library/library"]
     }
   }
 }
 ```
 
-```bash
-claude mcp add hctk-docs-sandbox -- /path/to/hctk-mcp serve docs --profile unyt-1.0
-```
-
-## Claude Desktop
-
-`claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`,
-Windows: `%APPDATA%\Claude\`) takes the same `mcpServers` object as above. Use absolute
-paths: the app does not start servers from your shell, so `PATH` and `HCTK_*` variables
-from your shell profile do not apply.
+If the file already has `mcpServers`, add the entry to it by hand. Then restart the app.
+`hctk happ build` writes the same JSON for its bundle, in `mcp.json`.
 
 ## What a server can never do
 

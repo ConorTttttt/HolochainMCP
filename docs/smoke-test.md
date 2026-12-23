@@ -104,6 +104,21 @@ that nothing on the chain has changed before you submit.
 
 ## 4. MCP clients
 
+- [ ] Run what `hctk mcp-config docs --client claude-code` prints, and paste what
+  `--client claude-desktop` prints. Neither needs a change.
 - [ ] Claude Code: `/mcp` lists each server under its environment's name.
 - [ ] Claude Desktop: the tools appear, and a call to `docs.lookup` answers with the
   network off.
+
+## 5. A clean machine
+
+On a Linux machine with neither Nix nor Rust, and ideally with a person who has not seen hctk:
+
+- [ ] `sha256sum -c SHA256SUMS`, unpack the archive, and run `bin/hctk status` from another
+  directory. It lists the shipped profiles.
+- [ ] `hctk index build` works with only `curl`, `git` and `tar` installed.
+- [ ] The README's "Install" is enough to get an answer from `docs.lookup` in a client.
+
+## 6. Isolation
+
+Run the spike in [isolation.md](isolation.md#the-spike), and note the result of each check.

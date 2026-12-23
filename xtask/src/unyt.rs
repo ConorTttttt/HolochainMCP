@@ -1,8 +1,8 @@
 //! Fetches the Unyt files that the tests run. None of them is committed: the hApp and
 //! `unyt_cli` are under FSL-1.1, and the tests only run them.
 
-use crate::index::{cargo_home, export, git_checkout, run};
 use anyhow::{ensure, Context, Result};
+use hctk_docs_index::build::{cargo_home, export, git_checkout, run};
 use hctk_profile::{Profile, DEFAULT_PROFILE};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;

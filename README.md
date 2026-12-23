@@ -13,6 +13,42 @@ Two programs, built from one registry of operations:
 | 4 hApp to MCP | tools from a YAML manifest; writes become approval requests | `serve happ` |
 | 5 Payments and agreements | `unyt.payment.draft`, `unyt.draft_match`; `agreements.list`, `validate`, `run` | `serve unyt`, `serve agreements` |
 
+## Install
+
+For Linux on x86-64. Both programs are linked statically, so they need no library from the
+system. With Nix, from a checkout:
+
+```bash
+nix build .#default                       # result/bin/hctk, result/bin/hctk-mcp
+nix profile install .#default             # or put both on your path
+nix build .#release                       # or a tarball and its SHA256SUMS, in result/
+```
+
+The first build compiles every dependency, and needs about 5 GB in the Nix store.
+Without Nix, use Rust 1.95 and build the two programs **one at a time**. Built together, Cargo
+gives the server the admin features of the command line.
+
+```bash
+cargo build --release --locked -p hctk
+cargo build --release --locked -p hctk-mcp
+sudo install -D -m 755 -t /usr/local/bin target/release/hctk target/release/hctk-mcp
+sudo install -D -m 644 -t /usr/local/share/hctk/profiles profiles/*.toml
+```
+
+Then build the documentation index and connect a client:
+
+```bash
+hctk index build                          # to ~/.local/share/hctk; needs curl, git and tar
+hctk status                               # each profile, its agent and its token
+hctk mcp-config docs --client claude-code # prints a `claude mcp add` command
+```
+
+No package contains the index, because it quotes source under CAL-1.0 and FSL-1.1.
+
+An installed copy looks for profiles in `$HCTK_HOME`, `/etc/hctk`, `share/hctk` beside its own
+`bin`, and `/usr/share/hctk`, in that order. **It never looks in the current directory**, so a
+cloned repository cannot bring its own. A debug build does, for work in a checkout.
+
 ## Build and check
 
 ```bash
@@ -30,6 +66,9 @@ nix develop .#secondary
 TMPDIR=/path/on/a/large/disk cargo nextest run --locked -E 'group(sandbox)'
 ```
 
+`cargo xtask index build` is `hctk index build` for this checkout, and writes to `.hctk`.
+`cargo xtask licences` lists the licence of every crate in the two programs.
+
 `preflight` checks `TMPDIR`, disk space, memory and the Unyt files, and starts nothing. One
 test runs three conductors, which need about 3.4 GiB of memory. Set `TMPDIR` inside the Nix
 shell, which replaces the one from outside.
@@ -38,6 +77,7 @@ shell, which replaces the one from outside.
 
 - [Phase 1 engineering plan](docs/Holochain%20and%20Unyt%20MCP%20toolkit%20Phase%201%20engineering%20plan.md)
 - [Connecting Claude Code and Claude Desktop](docs/mcp-clients.md)
+- [Isolating the credentials from an assistant](docs/isolation.md)
 - [Manual smoke test](docs/smoke-test.md)
 - [Upgrade checklist](docs/upgrade-checklist.md)
 
@@ -53,6 +93,13 @@ hctk approval verify [--full]                        # checks the signed receipt
 A write key names the bundles that it is for, by digest. Building a bundle again with changes
 needs a new key, from `create_write --replace`, which commits one more grant. So does a key
 from Phase 1, which has an older format.
+
+## After a conductor restart
+
+A conductor forgets its app tokens when it stops. `hctk status` then says `rejected`, and
+`hctk token refresh <admin-port>` fetches another. That adds no grant and writes nothing to the
+chain, and a running `hctk-mcp` uses the new token on its next call.
+`contrib/isolation/hctk-token-refresh.service` does it without a person.
 
 ## Auditing a Unyt account
 
@@ -99,3 +146,5 @@ already running. It is test code, and no shipped program contains it.
   `cargo xtask check-pins` keeps that request out of the code, but not out of the hands of
   someone who has the token.
 - The credentials file must stay out of the assistant's reach: it can write to the chain.
+  [docs/isolation.md](docs/isolation.md) puts another user in between. `hctk doctor`, run as the
+  assistant's user, tries to get past that, and exits with 6 if it can.

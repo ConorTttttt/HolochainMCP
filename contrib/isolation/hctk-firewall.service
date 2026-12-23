@@ -1,0 +1,20 @@
+# Loads isolation.nft before the conductor starts.
+
+[Unit]
+Description=Close the Holochain admin port to other users
+Before=conductor.service
+# The usual /etc/nftables.conf begins with `flush ruleset`, so come after it, and load again
+# when that service restarts.
+After=nftables.service
+PartOf=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/hctk/isolation.nft
+ExecStop=-/usr/sbin/nft delete table inet hctk_isolation
+
+[Install]
+WantedBy=multi-user.target
+# Without the rule, the conductor does not start.
+RequiredBy=conductor.service

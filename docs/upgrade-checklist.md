@@ -66,6 +66,9 @@ Do this when Unyt releases an app on new crates, and not before.
   `rave_engine`.
 - [ ] `xtask/src/unyt.rs`: the releases and SHA-256 digests of the hApp and `unyt_cli`.
 - [ ] `cargo xtask index build && cargo xtask unyt fetch`
+- [ ] `cargo xtask licences`: compare it with the report of the last CI run.
+- [ ] `nix build .#release`. `nix/packages.nix` names the Rust version, which must stay the one
+  of the development shell.
 - [ ] `core/profile/src/lib.rs`: `cargo xtask check-pins` names each Unyt function that is new
   or gone. Read the source of each new one. Put it in `UNYT_REFUSED`, unless a tool needs it
   **and** it cannot write to the chain or sign. Only then does it belong in `UNYT_READS`, and
@@ -100,7 +103,8 @@ Nothing on a source chain depends on hctk's version, so going back is a matter o
 3. To check a fault on the old conductor first, use `nix develop .#secondary` with
    `--profile holochain-<old>`. A profile has its own credentials, so this needs a grant of
    its own.
-4. After going back, rebuild the index if the library line moved: `cargo xtask index build`.
+4. After going back, rebuild the index if the library line moved: `cargo xtask index build`, and
+   `hctk index build` for an installed copy.
 
 **Conductor databases are another matter.** We have not tested whether an older conductor can
 open data that a newer one has written. The tests always start with an empty one. Copy a

@@ -1,6 +1,6 @@
 # Names that an earlier release had and the pinned release does not.
 #
-# `cargo xtask index build` fails if a name here still exists in the pinned
+# `hctk index build` fails if a name here still exists in the pinned
 # sources, or if a replacement does not. To find candidates after a version bump:
 #
 #     cargo xtask index diff --source <crate> <unpacked older release>

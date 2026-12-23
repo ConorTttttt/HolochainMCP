@@ -20,7 +20,8 @@ hctk-cli-host.workspace = true
 hctk-compat.workspace = true
 # The admin half is for people. `hctk-mcp` must never enable it.
 hctk-conductor-client = { workspace = true, features = ["admin"] }
-hctk-docs-index.workspace = true
+# Builds the index. The servers only read it.
+hctk-docs-index = { workspace = true, features = ["build"] }
 hctk-happ-manifest.workspace = true
 hctk-ledger.workspace = true
 hctk-ops.workspace = true

@@ -19,7 +19,7 @@ const GUARDED: [(&str, &str, &[&str]); 2] = [
 ];
 
 /// The programs that people install.
-const SHIPPED: [&str; 2] = ["hctk", "hctk-mcp"];
+pub const SHIPPED: [&str; 2] = ["hctk", "hctk-mcp"];
 
 /// Test code that starts conductors and signs transactions. No shipped program may
 /// contain it.
@@ -29,6 +29,9 @@ const TEST_ONLY: [&str; 4] = [
     "hctk-e2e",
     "hctk-test-harness",
 ];
+
+/// A crate and its features, for `cargo tree`.
+const FEATURES: &str = "{p}|{f}";
 
 /// Two versions of any of these compile, then fail at run time.
 const SINGLE: [&str; 5] = [
@@ -52,7 +55,10 @@ pub fn check(root: &Path) -> Result<()> {
     problems.extend(check_profiles(&metadata, root)?);
     problems.extend(check_server(root)?);
     for program in SHIPPED {
-        problems.extend(shipped_problems(program, &tree(root, program)?)?);
+        problems.extend(shipped_problems(
+            program,
+            &tree(root, program, FEATURES, &[])?,
+        )?);
     }
     problems.extend(crate::sources::check(root)?);
     ensure!(problems.is_empty(), "{}", problems.join("\n"));
@@ -158,11 +164,13 @@ fn check_folders(metadata: &Value, root: &Path) -> Result<Vec<String>> {
     Ok(problems)
 }
 
-/// Everything that goes into a program. Development dependencies are left out.
-fn tree(root: &Path, program: &str) -> Result<String> {
+/// Everything that goes into a program, one crate to a line. Development dependencies are
+/// left out.
+pub fn tree(root: &Path, program: &str, format: &str, more: &[&str]) -> Result<String> {
     let output = Command::new(env!("CARGO"))
         .args(["tree", "--locked", "-p", program, "-e", "normal,build"])
-        .args(["--prefix", "none", "--format", "{p}|{f}"])
+        .args(["--prefix", "none", "--format", format])
+        .args(more)
         .current_dir(root)
         .stderr(std::process::Stdio::inherit())
         .output()?;
@@ -183,7 +191,7 @@ fn shipped_problems(program: &str, tree: &str) -> Result<Vec<String>> {
 /// The features that the server really gets. The rule above reads only what each
 /// manifest asks for, and one feature can also turn on another.
 fn check_server(root: &Path) -> Result<Vec<String>> {
-    server_problems(&tree(root, "hctk-mcp")?)
+    server_problems(&tree(root, "hctk-mcp", FEATURES, &[])?)
 }
 
 fn server_problems(tree: &str) -> Result<Vec<String>> {

@@ -1,0 +1,10 @@
+# Lets `assistant` start one MCP server as `hctk`, and run nothing else.
+#
+# This is /etc/sudoers.d/hctk in docs/isolation.md. Check it before you install it:
+#     visudo -c -f contrib/isolation/sudoers
+#
+# sudo compares the whole command line. Never add a wildcard, and never leave the arguments
+# out: with either, the assistant chooses its own --profile, --credentials or --bundle.
+# Add one line for each further server, from `hctk mcp-config --sudo-user hctk`.
+
+assistant ALL = (hctk) NOPASSWD: /usr/local/bin/hctk-mcp serve unyt --profile /etc/hctk/profiles/unyt-rehearsal.toml

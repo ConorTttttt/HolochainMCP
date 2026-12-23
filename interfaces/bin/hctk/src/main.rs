@@ -2,8 +2,11 @@
 
 mod approve;
 mod happ_call;
+mod mcp_config;
 mod pins;
 mod receipts;
+mod server;
+mod status;
 mod terminal;
 mod verify;
 
@@ -50,7 +53,7 @@ fn global_arguments(command: Command) -> Command {
                 .env("HCTK_DOCS_INDEX")
                 .value_name("PATH")
                 .value_parser(value_parser!(PathBuf))
-                .help("Documentation index, if not in the hctk checkout"),
+                .help("Documentation index, if not in the default place"),
         )
 }
 
@@ -82,6 +85,9 @@ async fn execute() -> Outcome {
         if let Some(("call", call)) = happ.subcommand() {
             return happ_call::run(&matches, call, json).await;
         }
+    }
+    if let Some((mcp_config::NAME, config)) = matches.subcommand() {
+        return mcp_config::run(&matches, config, json);
     }
     let index = matches.get_one::<PathBuf>("index");
     let access = Access::given(&matches);
@@ -184,6 +190,7 @@ impl Access {
 fn commands(registry: &Registry) -> Command {
     let recording = RECORDING.arg().conflicts_with(CREDENTIALS.name);
     add_commands(command(), registry)
+        .subcommand(mcp_config::command())
         .mut_subcommand("runtime", |runtime| runtime.arg(CREDENTIALS.arg()))
         .mut_subcommand("unyt", |unyt| unyt.arg(CREDENTIALS.arg()).arg(recording))
         .mut_subcommand("agreements", |agreements| {
@@ -209,8 +216,11 @@ fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolEr
         None => Source::Conductor(session.clone()),
     };
     let mut registry = Registry::new();
-    hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index)))?;
+    hctk_docs_index::register(&mut registry, Arc::new(IndexHandle::new(index.clone())))?;
+    hctk_docs_index::build::register_build(&mut registry, index)?;
     hctk_compat::register(&mut registry)?;
+    hctk_compat::register_doctor(&mut registry)?;
+    registry.register(status::Status)?;
     hctk_runtime::register(&mut registry, session)?;
     hctk_ledger::register(&mut registry, source.clone())?;
     hctk_auditor::register(&mut registry, source.clone())?;
@@ -222,7 +232,7 @@ fn operations(index: Option<PathBuf>, access: Access) -> Result<Registry, ToolEr
         terminal.clone(),
         Arc::new(pins::Bundles),
     )?;
-    hctk_happ_manifest::register_files(&mut registry, access.profile)?;
+    hctk_happ_manifest::register_files(&mut registry, access.profile, server::find)?;
     registry.register(verify::Verify)?;
     hctk_approval::register(&mut registry)?;
     hctk_approval::register_reject(&mut registry)?;

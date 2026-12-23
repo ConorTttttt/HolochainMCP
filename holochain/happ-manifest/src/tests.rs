@@ -372,16 +372,19 @@ fn a_bundle_is_locked_and_keeps_other_files() {
     std::fs::write(&manifest, notes()).unwrap();
     let built = Bundle::from_manifest(&manifest).unwrap();
     let out = root.path().join("dist/notes");
-    let [path, client] = built.save(&cx(), &out, &manifest).unwrap();
+    let save = |out: &Path| built.save(&cx(), out, "/p.toml", Path::new("/bin/hctk-mcp"));
+    let [path, client] = save(&out).unwrap();
     let loaded = Bundle::load(&out).unwrap();
     assert_eq!(loaded.sha256(), built.sha256());
     assert_eq!(loaded.tools().len(), 3);
     assert!(loaded.tool("list_notes").is_some() && loaded.tool("notes.list_notes").is_some());
     let client: Value = serde_json::from_slice(&std::fs::read(client).unwrap()).unwrap();
     let server = &client["mcpServers"]["hctk-notes-sandbox"];
+    assert_eq!(server["command"], "/bin/hctk-mcp");
     assert!(Path::new(server["args"][3].as_str().unwrap()).is_absolute());
+    assert_eq!(server["args"][5], "/p.toml");
     // Building again is fine.
-    built.save(&cx(), &out, &manifest).unwrap();
+    save(&out).unwrap();
 
     let text = std::fs::read_to_string(&path).unwrap();
     let changed = text.replace("\"effect\": \"write\"", "\"effect\": \"read\"");
@@ -393,7 +396,7 @@ fn a_bundle_is_locked_and_keeps_other_files() {
     let other = root.path().join("other");
     std::fs::create_dir(&other).unwrap();
     std::fs::write(other.join("mcp.json"), "{}").unwrap();
-    assert!(built.save(&cx(), &other, &manifest).is_err());
+    assert!(save(&other).is_err());
     assert_eq!(
         std::fs::read_to_string(other.join("mcp.json")).unwrap(),
         "{}"

@@ -53,7 +53,7 @@ struct DocsArgs {
     /// Version and environment profile
     #[arg(long, env = "HCTK_PROFILE", default_value = DEFAULT_PROFILE, value_name = "NAME|PATH")]
     profile: String,
-    /// Documentation index, if not in the hctk checkout
+    /// Documentation index, if not in the default place
     #[arg(long, env = "HCTK_DOCS_INDEX", value_name = "PATH")]
     index: Option<PathBuf>,
 }

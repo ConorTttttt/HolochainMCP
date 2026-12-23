@@ -3,6 +3,10 @@
 //! One process loads one profile at launch. A profile that mixes environments,
 //! such as a rehearsal profile holding the live link domain, never loads.
 
+mod places;
+
+pub use places::{configured, home, installed, places, user_data_dir};
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -343,7 +347,7 @@ impl Profile {
 
     /// Loads a profile by path (`./my.toml`) or by name (`unyt-1.0`).
     ///
-    /// A name is looked up in the `profiles/` directory under [`find_home`].
+    /// A name is looked up in the `profiles/` directory of each of [`places`].
     pub fn resolve(name_or_path: &str) -> Result<Self, ProfileError> {
         Self::load(&Self::locate(name_or_path)?)
     }
@@ -353,21 +357,23 @@ impl Profile {
         if name_or_path.contains(std::path::MAIN_SEPARATOR) || name_or_path.ends_with(".toml") {
             return Ok(name_or_path.into());
         }
-        let Some(home) = find_home() else {
-            return Err(ProfileError::NotFound {
-                name: name_or_path.to_owned(),
-                searched: "no `profiles` directory here or above; set HCTK_HOME or pass a path"
-                    .to_owned(),
-            });
-        };
-        let path = home.join("profiles").join(format!("{name_or_path}.toml"));
-        if !path.is_file() {
-            return Err(ProfileError::NotFound {
-                name: name_or_path.to_owned(),
-                searched: format!("{} does not exist", path.display()),
-            });
+        places::find(&places()?, name_or_path)
+    }
+
+    /// How to name this profile to a program that somebody else starts, from another
+    /// directory: by its absolute path.
+    ///
+    /// One that came with this program keeps its name. The path of such a file can change
+    /// when the program is updated, and the other program finds its own copy.
+    pub fn portable_name(name_or_path: &str) -> Result<String, ProfileError> {
+        let path = Self::locate(name_or_path)?;
+        if places::shipped(&path) {
+            return Ok(name_or_path.to_owned());
         }
-        Ok(path)
+        let absolute = std::fs::canonicalize(&path);
+        absolute
+            .map(|path| path.display().to_string())
+            .map_err(|source| ProfileError::Read { path, source })
     }
 
     pub fn name(&self) -> &str {
@@ -557,18 +563,6 @@ fn check_functions(
         }
     }
     Ok(())
-}
-
-/// The directory that holds `profiles/` and the built index: `HCTK_HOME` if it
-/// is set, otherwise the nearest directory at or above the current one.
-pub fn find_home() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("HCTK_HOME").filter(|v| !v.is_empty()) {
-        return Some(home.into());
-    }
-    let cwd = std::env::current_dir().ok()?;
-    cwd.ancestors()
-        .find(|dir| dir.join("profiles").is_dir())
-        .map(Path::to_owned)
 }
 
 fn invalid(field: &str, reason: &str) -> ProfileError {

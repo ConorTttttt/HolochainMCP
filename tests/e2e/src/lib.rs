@@ -15,7 +15,7 @@ pub use terminal::Terminal;
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
@@ -91,6 +91,19 @@ fn command(name: &str) -> Command {
     command
 }
 
+/// An installed copy as the system or an MCP client starts it: from `directory`, with only
+/// `HOME`, `PATH` and what the caller adds.
+pub fn installed(name: &str, directory: &Path, home: &Path) -> Command {
+    let mut command = Command::new(program(name));
+    command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", home)
+        .env("HCTK_INSTALLED", "1")
+        .current_dir(directory);
+    command
+}
+
 pub struct CliOutput {
     pub exit_code: i32,
     pub stdout: String,
@@ -98,6 +111,16 @@ pub struct CliOutput {
 }
 
 impl CliOutput {
+    /// Runs a program to its end, with no input.
+    pub fn of(command: &mut Command) -> Self {
+        let output = command.stdin(Stdio::null()).output().expect("it runs");
+        Self {
+            exit_code: output.status.code().expect("an exit code"),
+            stdout: String::from_utf8(output.stdout).expect("UTF-8"),
+            stderr: String::from_utf8(output.stderr).expect("UTF-8"),
+        }
+    }
+
     pub fn json(&self) -> Value {
         serde_json::from_str(&self.stdout)
             .unwrap_or_else(|e| panic!("{e}\n{}\n{}", self.stdout, self.stderr))
@@ -106,16 +129,7 @@ impl CliOutput {
 
 /// Runs `hctk`, with extra environment variables.
 pub fn hctk(args: &[&str], env: &[(&str, &str)]) -> CliOutput {
-    let output = command("hctk")
-        .args(args)
-        .envs(env.iter().copied())
-        .output()
-        .expect("hctk runs");
-    CliOutput {
-        exit_code: output.status.code().expect("an exit code"),
-        stdout: String::from_utf8(output.stdout).expect("UTF-8"),
-        stderr: String::from_utf8(output.stderr).expect("UTF-8"),
-    }
+    CliOutput::of(command("hctk").args(args).envs(env.iter().copied()))
 }
 
 /// Runs `hctk` with text on standard input, as a person would type a passphrase.
@@ -167,10 +181,13 @@ pub struct McpClient {
 
 impl McpClient {
     fn spawn(server: &[&str], env: &[(&str, &str)]) -> Self {
-        let mut child = command("hctk-mcp")
-            .arg("serve")
-            .args(server)
-            .envs(env.iter().copied())
+        let mut command = command("hctk-mcp");
+        command.arg("serve").args(server).envs(env.iter().copied());
+        Self::start_process(&mut command)
+    }
+
+    fn start_process(command: &mut Command) -> Self {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -208,7 +225,16 @@ impl McpClient {
 
     /// Connects to `hctk-mcp serve <server>` with the 2025-11-25 handshake.
     pub fn connect_to(server: &[&str], env: &[(&str, &str)]) -> Self {
-        let mut client = Self::spawn(server, env);
+        Self::spawn(server, env).handshake()
+    }
+
+    /// Connects to whatever this command starts.
+    pub fn launch(command: &mut Command) -> Self {
+        Self::start_process(command).handshake()
+    }
+
+    fn handshake(self) -> Self {
+        let mut client = self;
         let reply = client.request(
             "initialize",
             json!({

@@ -37,6 +37,11 @@ jobs:
         run: cargo xtask index build
       - name: Pins, dependency rules, source rules and Unyt functions
         run: cargo xtask check-pins
+      # A list for a person to read. It fails only if a crate declares no licence.
+      - name: Licence report
+        run: |
+          cargo xtask licences > licences.md
+          cat licences.md >> "$GITHUB_STEP_SUMMARY"
       - name: Format
         run: cargo fmt --check
       - name: Clippy
@@ -69,3 +74,32 @@ jobs:
         run: |
           cargo run --locked --quiet -p hctk -- compat check --profile holochain-0.7.2
           cargo nextest run --locked -E 'group(sandbox)'
+
+  # The programs that people install. Apart from the tests above, because Nix compiles
+  # everything once more, for musl.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            extra-substituters = https://holochain-ci.cachix.org
+            extra-trusted-public-keys = holochain-ci.cachix.org-1:5IUSkZc0aoRS53rfkvH9Kid40NpyjwCMCzwRTXy+QN8=
+      # Each one checks itself: no shared library, no profile or index from the current
+      # directory, and no admin or execute code in `hctk-mcp`.
+      - name: Build both programs and the release archive
+        run: nix build --print-build-logs .#hctk .#hctk-mcp .#release
+      - name: Build them again, and compare
+        run: nix build --rebuild .#hctk .#hctk-mcp .#release
+      - name: Run the archive as a person would
+        run: |
+          nix build .#release --out-link release
+          mkdir unpacked elsewhere
+          (cd release && sha256sum -c SHA256SUMS)
+          tar -xzf release/*.tar.gz -C unpacked --strip-components=1
+          cd elsewhere
+          ../unpacked/bin/hctk status
+          ../unpacked/bin/hctk index build
+          ../unpacked/bin/hctk docs lookup create_entry

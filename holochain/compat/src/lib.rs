@@ -1,4 +1,9 @@
-//! Checks the installed Holochain tools against the active profile.
+//! Checks the installed Holochain tools against the active profile, and the isolation of
+//! an assistant from what it must not reach.
+
+mod doctor;
+
+pub use doctor::{changeable_by_others_than_root, register_doctor};
 
 use async_trait::async_trait;
 use hctk_ops::{Ctx, Effect, ErrorCode, OpMeta, Operation, Registry, ToolError};

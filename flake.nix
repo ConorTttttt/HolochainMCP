@@ -12,6 +12,8 @@
 
     nixpkgs.follows = "holonix/nixpkgs";
     flake-parts.follows = "holonix/flake-parts";
+    crane.follows = "holonix/crane";
+    rust-overlay.follows = "holonix/rust-overlay";
   };
 
   outputs =
@@ -54,8 +56,15 @@
                 export PS1='\[\033[1;34m\][holonix:\w]\$\[\033[0m\] '
               '';
             };
+
+          packages = import ./nix/packages.nix {
+            inherit pkgs;
+            inherit (inputs) crane rust-overlay;
+          };
         in
         {
+          packages = pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") packages;
+
           formatter = pkgs.nixfmt-tree;
 
           # Only the conductor line differs. Rust stays the same, so both shells share
